@@ -1,10 +1,8 @@
-"""Two independent models for auditing the cmps301 RTL.
+"""Historical models for reproducing the original CMPS 301 audit.
 
-isa_run : architectural reference written from the authoritative ISA table
-          (NOT from the author's spec).  Interrupts are injected at given
-          dynamic-instruction boundaries.
-Rtl     : cycle-level transliteration of rtl/top.vhd and its sub-modules.
-          Each line mirrors the VHDL; comments cite the source.
+isa_run injects interrupts at dynamic instruction boundaries and retains the
+old stack convention. Rtl also retains the earlier two-write-port SWAP and
+IRQ handling. Use the VHDL testbenches to verify the current implementation.
 """
 M32 = 0xFFFFFFFF
 OPS = {

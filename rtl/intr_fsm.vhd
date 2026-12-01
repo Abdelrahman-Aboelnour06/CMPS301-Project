@@ -2,6 +2,7 @@
 -- Latch IRQ edges, drain the pipeline, then issue the interrupt micro-op.
 -- One request can wait while an ISR runs. RTI releases it for service.
 -------------------------------------------------------------------------------
+
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

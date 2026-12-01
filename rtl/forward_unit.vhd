@@ -1,13 +1,11 @@
 -------------------------------------------------------------------------------
 -- forward_unit.vhd -- 3-way forwarding muxes for the two X1 operands.
 -- Sources, highest priority first (youngest producer wins):
---   "01" X1/X2 register (instruction now in X2): res1 / res2
---   "10" X2/M  register (instruction now in M) : res1 (or RAM q_b if it is
---                                                a load) / res2
---   "11" M/W   register (instruction now in W) : res1 / res2
+--   "01" X1/X2 register (instruction now in X2): result
+--   "10" X2/M  register (instruction now in M) : result or RAM q_b for a load
+--   "11" M/W   register (instruction now in W) : write-back result
 --   "00" no match: the value read from the register file in D.
--- Each producer can write two registers (wa1 <- res1, wa2 <- res2).
--- Within one producer, port 2 has priority (identical to the register file).
+-- Each producer has one destination. The match uses physical register indices.
 -- A load in X2 never needs forwarding (the hazard unit stalls instead).
 -------------------------------------------------------------------------------
 library ieee;

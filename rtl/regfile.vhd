@@ -2,10 +2,9 @@
 -- regfile.vhd -- 8 x 32 flip-flop register file.
 --   * two asynchronous read ports with write-through bypass (a write in W
 --     is visible to a read in D in the same cycle),
---   * two synchronous write ports (port 2 exists permanently, used by SWAP),
---     If both ports address the same register, port 2 wins (for SWAP Rx,Rx
---     both carry the same value, so the instruction is a no-op).
+--   * one synchronous write port for W-stage results,
 --   * synchronous reset clears all registers.
+-- SWAP exchanges logical-to-physical mappings in Decode (top.vhd).
 -- Implemented in logic (ramstyle "logic"), never in M10K blocks.
 -------------------------------------------------------------------------------
 library ieee;

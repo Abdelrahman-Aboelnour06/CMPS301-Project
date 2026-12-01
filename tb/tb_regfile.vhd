@@ -1,8 +1,7 @@
 -------------------------------------------------------------------------------
 -- tb_regfile.vhd -- directed self-checking testbench for regfile.vhd
--- Reset, writes to all 8 registers with boundary values, both read ports,
--- write port 2, simultaneous writes, swap of write addresses, SWAP Rx,Rx
--- (no-op), port-2 priority, write-through (read-during-write) bypass.
+-- Reset, writes to all 8 registers, both read ports, write enable, and
+-- same-cycle read-during-write bypass.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -53,7 +52,7 @@ begin
       check_eq(regs(i), x"00000000", "reset R" & integer'image(i), errs);
     end loop;
 
-    -- port 1 writes every register
+    -- Write every register through the synchronous write port.
     we1 <= '1';
     for i in 0 to 7 loop
       wa1 <= r(i); wd1 <= VALS(i); tick;

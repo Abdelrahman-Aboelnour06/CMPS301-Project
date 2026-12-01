@@ -1,6 +1,6 @@
 # =============================================================================
-# compile.do -- QuestaSim/ModelSim compile script for the CMPS 301 processor
-# Usage: do compile.do
+# run.do -- QuestaSim/ModelSim compile script for the CMPS 301 processor
+# Usage from the rtl directory: do run.do
 # Assumes all .vhd files are in the current working directory.
 # =============================================================================
 

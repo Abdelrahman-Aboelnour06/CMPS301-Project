@@ -55,7 +55,7 @@ begin
       else
         prev_r <= intr_in;
 
-        if intr_in = '1' and prev_r = '0' then
+        if halted = '0' and intr_in = '1' and prev_r = '0' then
           pending_r <= '1';
         elsif inject_i = '1' then
           pending_r <= '0';

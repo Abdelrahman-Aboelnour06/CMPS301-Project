@@ -197,7 +197,7 @@ begin
   -- outstanding interrupt-vector reads still complete.
   irq_front_busy <= if_d_reg.is_valid or vec_fetch_r;
   irq_block_fetch <= irq_drain and not vec_fetch_r;
-  ram_fetch_hold <= stall or irq_block_fetch;
+  ram_fetch_hold <= stall or irq_block_fetch or halt_stop;
   decode_enable <= not stall;
   pc_write_enable <= pc_enable_normal and
                      (not irq_drain or w_load or mispredict or d_redirect);

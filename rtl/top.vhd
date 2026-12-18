@@ -6,8 +6,8 @@
 --        taken, IRQ micro-op injection after drain.
 --   X1 : forwarding muxes, ALU + barrel shifter, CCR update, IN.PORT sample.
 --   X2 : LDD/STD address adder, SP read/update, Jcc resolution, flush.
---   M  : RAM Port B access (inputs registered at the X2->M edge).
---   W  : register-file write, OUT.PORT write, PC load for RET/RTI.
+--   M  : RAM Port B access (inputs registered at the X2->M edge), PC load for RET/RTI.
+--   W  : register-file write, OUT.PORT write, CCR restore / in_isr clear for RTI.
 --
 -- Generic PROG gives the initial memory image in simulation.
 -------------------------------------------------------------------------------
@@ -174,7 +174,7 @@ begin
     port map (
       pc_plus1    => pc_plus_1,
       boot_target => fetch_ram_data,
-      w_target    => m_w_reg.result_1,
+      w_target    => mem_ram_data,
       x2_target   => x1_x2_reg.link_address,
       d_target    => decode_branch_target,
       sel_boot    => boot_load,
@@ -228,8 +228,7 @@ begin
   ifd_in <= (
     is_valid              => not irq_block_fetch,
     is_interrupt_vector   => vec_fetch_r,
-    program_counter       => current_pc,
-    next_program_counter  => pc_plus_1);
+    program_counter       => current_pc);
 
   u_if_d : entity work.if_d
     port map (
@@ -286,7 +285,7 @@ begin
   decode_immediate_unsigned   <= '1' when opcode = OP_LDM else '0';
   decode_jump_target_imm   <= zext16(instruction_word(15 downto 0));
   decode_sw_int_vector_addr <= x"0000000" & "001" & instruction_word(16);             -- 2 + index
-  decode_link_address    <= current_pc when ctrl_d.is_hardware_interrupt = '1' else if_d_reg.next_program_counter;
+  decode_link_address    <= current_pc;
 
   decode_branch_target <= instruction_word       when decode_is_vector_word                   = '1' else
               x"00000001" when ctrl_d.is_hardware_interrupt = '1' else

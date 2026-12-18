@@ -7,8 +7,8 @@
 --                forwarded from M (RAM q_b). Suppressed by a mispredict.
 --   d_redirect : JMP / CALL / Jcc (predict taken) / INT / IRQ micro-op /
 --                vector word in D redirects the PC (unless X2 flushes).
---   fetch_hold : RET or RTI anywhere in D, X1, X2, M, W -> no new fetch
---                until W loads the PC.
+--   fetch_hold : RET or RTI anywhere in D, X1, X2, M -> no new fetch
+--                until M loads the PC.
 --   halt_stop  : HLT reached D (not flushed) or the core is halted.
 --                Fetch stops forever; older instructions drain. No clock
 --                gating.
@@ -79,10 +79,9 @@ begin
   hold_i <= d_ctrl.is_return  or d_ctrl.is_return_from_interrupt  or
             x1_ctrl.is_return or x1_ctrl.is_return_from_interrupt or
             x2_ctrl.is_return or x2_ctrl.is_return_from_interrupt or
-            m_ctrl.is_return  or m_ctrl.is_return_from_interrupt  or
-            w_ctrl.is_return  or w_ctrl.is_return_from_interrupt;
+            m_ctrl.is_return  or m_ctrl.is_return_from_interrupt;
 
-  wload_i  <= w_ctrl.is_return or w_ctrl.is_return_from_interrupt;
+  wload_i  <= m_ctrl.is_return or m_ctrl.is_return_from_interrupt;
   halt_now <= d_ctrl.is_halt and not mispredict;
   hstop_i  <= halted_r or halt_now;
 

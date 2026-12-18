@@ -16,7 +16,7 @@ architecture sim of tb_if_d is
   signal reset : std_logic := '1';
   signal en    : std_logic := '1';
   signal flush : std_logic := '0';
-  signal d_in  : if_d_t := (is_valid => '1', is_interrupt_vector => '0', program_counter => WORD_ZERO, next_program_counter => WORD_ZERO);  signal d_out : if_d_t;
+  signal d_in  : if_d_t := (is_valid => '1', is_interrupt_vector => '0', program_counter => WORD_ZERO);  signal d_out : if_d_t;
 begin
   clk <= not clk after 5 ns;
 
@@ -32,7 +32,7 @@ begin
       wait for 1 ns;
     end procedure;
   begin
-    d_in.program_counter <= x"00000123"; d_in.next_program_counter <= x"00000124"; d_in.is_interrupt_vector <= '1';
+    d_in.program_counter <= x"00000123"; d_in.is_interrupt_vector <= '1';
     tick;
     check_sl(d_out.is_valid, '0', "reset valid", errs);
     check_sl(d_out.is_interrupt_vector, '0', "reset is_vec", errs);
@@ -40,10 +40,9 @@ begin
     reset <= '0'; d_in.is_interrupt_vector <= '0'; tick;
     check_sl(d_out.is_valid, '1', "capture valid", errs);
     check_eq(d_out.program_counter, x"00000123", "capture pc", errs);
-    check_eq(d_out.next_program_counter, x"00000124", "capture pc1", errs);
 
     -- stall: hold
-    en <= '0'; d_in.program_counter <= x"00000200"; d_in.next_program_counter <= x"00000201"; tick;
+    en <= '0'; d_in.program_counter <= x"00000200"; tick;
     check_eq(d_out.program_counter, x"00000123", "hold pc", errs);
     check_sl(d_out.is_valid, '1', "hold valid", errs);
 
@@ -60,9 +59,8 @@ begin
     check_sl(d_out.is_interrupt_vector, '0', "flush clears is_vec", errs);
 
     -- boundary pc
-    flush <= '0'; d_in.is_interrupt_vector <= '0'; d_in.program_counter <= x"FFFFFFFF"; d_in.next_program_counter <= x"00000000"; tick;
+    flush <= '0'; d_in.is_interrupt_vector <= '0'; d_in.program_counter <= x"FFFFFFFF"; tick;
     check_eq(d_out.program_counter, x"FFFFFFFF", "max pc", errs);
-    check_eq(d_out.next_program_counter, x"00000000", "wrapped pc1", errs);
 
     reset <= '1'; tick;
     check_sl(d_out.is_valid, '0', "reset again", errs);

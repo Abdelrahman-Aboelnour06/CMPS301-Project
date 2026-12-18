@@ -41,6 +41,7 @@ begin
     c_swap <= c;
     -- D/X1/X2-only bits dropped at X2/M
     c := CTRL_NOP;
+    c.is_real_instruction := '1';
     c.write_port_1_enable := '1';
     c_swap_exp <= c;
     wait;

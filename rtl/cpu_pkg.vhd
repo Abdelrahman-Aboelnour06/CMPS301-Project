@@ -170,14 +170,12 @@ package cpu_pkg is
     is_valid              : std_logic;
     is_interrupt_vector   : std_logic;
     program_counter       : word_t;
-    next_program_counter  : word_t;
   end record;
 
   constant IF_D_NOP : if_d_t := (
     is_valid              => '0',
     is_interrupt_vector   => '0',
-    program_counter       => WORD_ZERO,
-    next_program_counter  => WORD_ZERO);
+    program_counter       => WORD_ZERO);
 
   type d_x1_t is record
     control               : ctrl_t;
@@ -250,8 +248,8 @@ package cpu_pkg is
 
   -- -------------------------------------------------------------------------
   -- Stage-trimmed compact control records (VHDL-93)
-  --   Total control FFs: 20 (D/X1) + 12 (X1/X2) + 5 (X2/M) + 4 (M/W) = 41 FFs
-  --   (down from 4 x 32 = 128 FFs -> -87 control FFs)
+  --   Total control FFs: 21 (D/X1) + 13 (X1/X2) + 6 (X2/M) + 5 (M/W) = 45 FFs
+  --   (down from 4 x 32 = 128 FFs -> -83 control FFs)
   -- -------------------------------------------------------------------------
   constant ALU_IN     : aluop_t := "1010";
 
@@ -272,8 +270,9 @@ package cpu_pkg is
   constant RET_RET    : std_logic_vector(1 downto 0) := "01";
   constant RET_RTI    : std_logic_vector(1 downto 0) := "10";
 
-  -- D -> X1 : 20 bits
+  -- D -> X1 : 21 bits
   type dx1_ctrl_t is record
+    is_real_instruction        : std_logic;
     alu_operation              : aluop_t;
     reads_operand_a            : std_logic;
     reads_operand_b            : std_logic;
@@ -290,6 +289,7 @@ package cpu_pkg is
   end record;
 
   constant DX1_CTRL_NOP : dx1_ctrl_t := (
+    is_real_instruction        => '0',
     alu_operation              => ALU_PASSA,
     reads_operand_a            => '0',
     reads_operand_b            => '0',
@@ -304,8 +304,9 @@ package cpu_pkg is
     write_port_1_enable        => '0',
     write_out_port             => '0');
 
-  -- X1 -> X2 : 12 bits
+  -- X1 -> X2 : 13 bits
   type x1x2_ctrl_t is record
+    is_real_instruction : std_logic;
     memory_read         : std_logic;
     memory_write        : std_logic;
     sp_op               : std_logic_vector(1 downto 0);
@@ -317,6 +318,7 @@ package cpu_pkg is
   end record;
 
   constant X1X2_CTRL_NOP : x1x2_ctrl_t := (
+    is_real_instruction => '0',
     memory_read         => '0',
     memory_write        => '0',
     sp_op               => SP_OP_NONE,
@@ -326,8 +328,9 @@ package cpu_pkg is
     write_port_1_enable => '0',
     write_out_port      => '0');
 
-  -- X2 -> M : 5 bits
+  -- X2 -> M : 6 bits
   type x2m_ctrl_t is record
+    is_real_instruction : std_logic;
     memory_read         : std_logic;
     ret_op              : std_logic_vector(1 downto 0);
     write_port_1_enable : std_logic;
@@ -335,19 +338,22 @@ package cpu_pkg is
   end record;
 
   constant X2M_CTRL_NOP : x2m_ctrl_t := (
+    is_real_instruction => '0',
     memory_read         => '0',
     ret_op              => RET_NONE,
     write_port_1_enable => '0',
     write_out_port      => '0');
 
-  -- M -> W : 4 bits
+  -- M -> W : 5 bits
   type mw_ctrl_t is record
+    is_real_instruction : std_logic;
     ret_op              : std_logic_vector(1 downto 0);
     write_port_1_enable : std_logic;
     write_out_port      : std_logic;
   end record;
 
   constant MW_CTRL_NOP : mw_ctrl_t := (
+    is_real_instruction => '0',
     ret_op              => RET_NONE,
     write_port_1_enable => '0',
     write_out_port      => '0');
@@ -379,6 +385,7 @@ package body cpu_pkg is
   function pack_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t is
     variable r : dx1_ctrl_t := DX1_CTRL_NOP;
   begin
+    r.is_real_instruction := c.is_real_instruction;
     if c.result_from_in_port = '1' then
       r.alu_operation := ALU_IN;
     else
@@ -422,6 +429,7 @@ package body cpu_pkg is
   function unpack_dx1_ctrl(c : dx1_ctrl_t) return ctrl_t is
     variable r : ctrl_t := CTRL_NOP;
   begin
+    r.is_real_instruction        := c.is_real_instruction;
     r.alu_operation              := c.alu_operation;
     if c.alu_operation = ALU_IN then
       r.result_from_in_port := '1';
@@ -467,7 +475,8 @@ package body cpu_pkg is
   function pack_x1x2_ctrl(c : ctrl_t) return x1x2_ctrl_t is
     variable r : x1x2_ctrl_t := X1X2_CTRL_NOP;
   begin
-    r.memory_read  := c.memory_read;
+    r.is_real_instruction := c.is_real_instruction;
+    r.memory_read         := c.memory_read;
     r.memory_write := c.memory_write;
     if c.stack_pointer_decrement = '1' then
       r.sp_op := SP_OP_PUSH;
@@ -501,7 +510,8 @@ package body cpu_pkg is
   function unpack_x1x2_ctrl(c : x1x2_ctrl_t) return ctrl_t is
     variable r : ctrl_t := CTRL_NOP;
   begin
-    r.memory_read  := c.memory_read;
+    r.is_real_instruction := c.is_real_instruction;
+    r.memory_read         := c.memory_read;
     r.memory_write := c.memory_write;
     if c.sp_op = SP_OP_PUSH then
       r.memory_address_from_sp  := '1';
@@ -534,7 +544,8 @@ package body cpu_pkg is
   function pack_x2m_ctrl(c : ctrl_t) return x2m_ctrl_t is
     variable r : x2m_ctrl_t := X2M_CTRL_NOP;
   begin
-    r.memory_read := c.memory_read;
+    r.is_real_instruction := c.is_real_instruction;
+    r.memory_read         := c.memory_read;
     if c.is_return = '1' then
       r.ret_op := RET_RET;
     elsif c.is_return_from_interrupt = '1' then
@@ -550,7 +561,8 @@ package body cpu_pkg is
   function unpack_x2m_ctrl(c : x2m_ctrl_t) return ctrl_t is
     variable r : ctrl_t := CTRL_NOP;
   begin
-    r.memory_read := c.memory_read;
+    r.is_real_instruction := c.is_real_instruction;
+    r.memory_read         := c.memory_read;
     if c.ret_op = RET_RET then
       r.is_return := '1';
     elsif c.ret_op = RET_RTI then
@@ -564,6 +576,7 @@ package body cpu_pkg is
   function pack_mw_ctrl(c : ctrl_t) return mw_ctrl_t is
     variable r : mw_ctrl_t := MW_CTRL_NOP;
   begin
+    r.is_real_instruction := c.is_real_instruction;
     if c.is_return = '1' then
       r.ret_op := RET_RET;
     elsif c.is_return_from_interrupt = '1' then
@@ -579,6 +592,7 @@ package body cpu_pkg is
   function unpack_mw_ctrl(c : mw_ctrl_t) return ctrl_t is
     variable r : ctrl_t := CTRL_NOP;
   begin
+    r.is_real_instruction := c.is_real_instruction;
     if c.ret_op = RET_RET then
       r.is_return := '1';
     elsif c.ret_op = RET_RTI then

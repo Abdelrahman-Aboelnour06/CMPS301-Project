@@ -5,7 +5,6 @@
 --   valid  : the word is a real fetched word (0 = squashed / bubble)
 --   is_vec : the word is an interrupt/INT vector, not an instruction
 --   pc     : address of the word
---   pc1    : address + 1 (link / fall-through)
 -- flush has priority over en (hold).
 -------------------------------------------------------------------------------
 library ieee;
@@ -36,7 +35,6 @@ begin
         reg.is_valid  <= '0';
         reg.is_interrupt_vector <= '0';
         reg.program_counter     <= d_in.program_counter;
-        reg.next_program_counter    <= d_in.next_program_counter;
       elsif en = '1' then
         reg <= d_in;
       end if;

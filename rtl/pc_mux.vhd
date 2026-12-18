@@ -2,7 +2,7 @@
 -- pc_mux.vhd -- next-PC source select.
 -- Priority (highest first):
 --   1. boot   : reset FSM loads PC from M[0]              (src = "100")
---   2. W      : RET / RTI load the popped PC in W         (src = "011")
+--   2. W      : RET / RTI load the popped PC in M         (src = "011")
 --   3. X2     : Jcc mispredict, reload saved PC+1         (src = "010")
 --   4. D      : JMP/CALL/Jcc(predicted)/INT/vector        (src = "001")
 --   5. PC+1   : sequential                                (src = "000")

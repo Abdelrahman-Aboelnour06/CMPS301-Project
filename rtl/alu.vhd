@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
--- alu.vhd -- X1 ALU: 33-bit adder/subtractor, logic unit, single barrel
--- shifter (right shifter; SHL is done by bit-reversing input and output).
+-- alu.vhd -- X1 ALU: single 32-bit shared adder/subtractor, logic unit,
+-- single barrel shifter (right shifter; SHL is done by bit-reversing input
+-- and output).
 --
 --   op         y                 z  n  c                     cv
 --   PASSA      a                 *  *  -                     0
@@ -51,15 +52,30 @@ architecture rtl of alu is
 begin
 
   process (a, b, shamt, op)
-    variable s33 : unsigned(WIDTH downto 0);
-    variable r   : word_t;
-    variable x   : unsigned(WIDTH-1 downto 0);
-    variable sh  : unsigned(WIDTH-1 downto 0);
-    variable cc  : std_logic;
-    variable cvv : std_logic;
-    variable k   : natural range 0 to 31;
+    variable s34    : unsigned(WIDTH+1 downto 0);
+    variable b_eff  : word_t;
+    variable cin    : std_logic;
+    variable is_sub : std_logic;
+    variable r      : word_t;
+    variable x      : unsigned(WIDTH-1 downto 0);
+    variable sh     : unsigned(WIDTH-1 downto 0);
+    variable cc     : std_logic;
+    variable cvv    : std_logic;
+    variable k      : natural range 0 to 31;
   begin
-    s33 := (others => '0');
+    b_eff  := b;
+    cin    := '0';
+    is_sub := '0';
+    if op = ALU_INC then
+      b_eff := WORD_ZERO;
+      cin   := '1';
+    elsif op = ALU_SUB then
+      b_eff  := not b;
+      cin    := '1';
+      is_sub := '1';
+    end if;
+    s34 := ('0' & unsigned(a) & cin) + ('0' & unsigned(b_eff) & cin);
+
     r   := a;
     cc  := '0';
     cvv := '0';
@@ -72,20 +88,9 @@ begin
         r := a;
       when ALU_NOT =>
         r := not a;
-      when ALU_INC =>
-        s33 := ('0' & unsigned(a)) + 1;
-        r   := std_logic_vector(s33(WIDTH-1 downto 0));
-        cc  := s33(WIDTH);
-        cvv := '1';
-      when ALU_ADD =>
-        s33 := ('0' & unsigned(a)) + ('0' & unsigned(b));
-        r   := std_logic_vector(s33(WIDTH-1 downto 0));
-        cc  := s33(WIDTH);
-        cvv := '1';
-      when ALU_SUB =>
-        s33 := ('0' & unsigned(a)) - ('0' & unsigned(b));
-        r   := std_logic_vector(s33(WIDTH-1 downto 0));
-        cc  := s33(WIDTH);          -- borrow
+      when ALU_INC | ALU_ADD | ALU_SUB =>
+        r   := std_logic_vector(s34(WIDTH downto 1));
+        cc  := s34(WIDTH+1) xor is_sub;  -- carry out (INC/ADD) or borrow (SUB)
         cvv := '1';
       when ALU_AND =>
         r := a and b;

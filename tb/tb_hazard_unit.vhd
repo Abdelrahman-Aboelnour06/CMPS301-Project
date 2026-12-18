@@ -2,8 +2,8 @@
 -- tb_hazard_unit.vhd -- directed self-checking testbench for hazard_unit.vhd
 -- Load-use at distance 1 (stall) and distance 2 (no stall), via port A and
 -- port B, POP and LDD, RET not a GPR load, stall suppressed by mispredict,
--- D redirect and its suppression, RET/RTI fetch-hold in every stage with
--- the W-stage PC load, HLT and its flush, boot control, reset.
+-- D redirect and its suppression, RET/RTI fetch-hold in D/X1/X2/M with
+-- the M-stage PC load, HLT and its flush, boot control, reset.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -178,14 +178,21 @@ begin
           when others => w_ctrl  <= c_ret(k = 1);
         end case;
         wait for 1 ns;
-        check_sl(fetch_hold, '1', "hold stage " & integer'image(s), errs);
-        check_sl(ifd_flush, '1', "hold squashes stage " & integer'image(s), errs);
         if s = 4 then
-          check_sl(w_load, '1', "W loads PC", errs);
-          check_sl(pc_en, '1', "pc_en on W load", errs);
+          check_sl(fetch_hold, '0', "no hold stage 4 (W)", errs);
+          check_sl(ifd_flush, '0', "no squash stage 4 (W)", errs);
+          check_sl(w_load, '0', "no W load stage 4", errs);
+          check_sl(pc_en, '1', "pc_en released in W", errs);
         else
-          check_sl(w_load, '0', "no W load stage " & integer'image(s), errs);
-          check_sl(pc_en, '0', "PC held stage " & integer'image(s), errs);
+          check_sl(fetch_hold, '1', "hold stage " & integer'image(s), errs);
+          check_sl(ifd_flush, '1', "hold squashes stage " & integer'image(s), errs);
+          if s = 3 then
+            check_sl(w_load, '1', "M loads PC", errs);
+            check_sl(pc_en, '1', "pc_en on M load", errs);
+          else
+            check_sl(w_load, '0', "no M load stage " & integer'image(s), errs);
+            check_sl(pc_en, '0', "PC held stage " & integer'image(s), errs);
+          end if;
         end if;
       end loop;
     end loop;

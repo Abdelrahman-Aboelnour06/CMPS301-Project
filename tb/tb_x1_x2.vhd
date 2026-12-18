@@ -37,7 +37,6 @@ begin
     c.base_address_is_operand_b := '1';
     c_st <= c;
     -- D/X1-only bits dropped at X1/X2; base_address_is_operand_b re-derived
-    c.is_real_instruction := '0';
     c.reads_operand_a := '0';
     c.reads_operand_b := '0';
     c_st_exp <= c;

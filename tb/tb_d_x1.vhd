@@ -38,7 +38,6 @@ begin
     c.update_zero_negative_flags := '1';
     c.update_carry_flag := '1';
     c_add <= c;
-    c.is_real_instruction := '0'; -- D-only bit dropped at D/X1
     c_add_exp <= c;
     wait;
   end process;

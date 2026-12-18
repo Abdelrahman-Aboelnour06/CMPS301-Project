@@ -17,6 +17,7 @@ architecture sim of tb_x1_x2 is
   signal d_in       : x1_x2_t := X1_X2_NOP;
   signal d_out      : x1_x2_t;
   signal c_st       : ctrl_t;
+  signal c_st_exp   : ctrl_t;
 begin
   clk <= not clk after 5 ns;
 
@@ -35,6 +36,11 @@ begin
     c.memory_write := '1';
     c.base_address_is_operand_b := '1';
     c_st <= c;
+    -- D/X1-only bits dropped at X1/X2; base_address_is_operand_b re-derived
+    c.is_real_instruction := '0';
+    c.reads_operand_a := '0';
+    c.reads_operand_b := '0';
+    c_st_exp <= c;
     wait;
   end process;
 
@@ -54,7 +60,7 @@ begin
     tick;
     check(d_out.control = CTRL_NOP, "reset bubble", errs);
     reset <= '0'; tick;
-    check(d_out.control = c_st, "capture ctrl", errs);
+    check(d_out.control = c_st_exp, "capture ctrl", errs);
     check_eq(d_out.result_1, x"00000001", "res1", errs);
     check_eq(d_out.operand_b, x"0000000B", "b", errs);
     check_eq(d_out.immediate, x"0004", "imm", errs);
@@ -69,7 +75,7 @@ begin
     check_sl(d_out.control.memory_write, '0', "flushed store does not write", errs);
 
     flush <= '0'; en <= '1'; tick;
-    check(d_out.control = c_st, "resume", errs);
+    check(d_out.control = c_st_exp, "resume", errs);
     check_eq(d_out.result_1, x"FFFFFFFF", "max res1", errs);
 
     reset <= '1'; tick;

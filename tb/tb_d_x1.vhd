@@ -17,6 +17,7 @@ architecture sim of tb_d_x1 is
   signal d_in       : d_x1_t := D_X1_NOP;
   signal d_out      : d_x1_t;
   signal c_add      : ctrl_t;
+  signal c_add_exp  : ctrl_t;
 begin
   clk <= not clk after 5 ns;
 
@@ -37,6 +38,8 @@ begin
     c.update_zero_negative_flags := '1';
     c.update_carry_flag := '1';
     c_add <= c;
+    c.is_real_instruction := '0'; -- D-only bit dropped at D/X1
+    c_add_exp <= c;
     wait;
   end process;
 
@@ -57,7 +60,7 @@ begin
     check(d_out.control = CTRL_NOP, "reset -> bubble", errs);
 
     reset <= '0'; tick;
-    check(d_out.control = c_add, "capture ctrl", errs);
+    check(d_out.control = c_add_exp, "capture ctrl", errs);
     check_eq(d_out.operand_a, x"11111111", "capture a", errs);
     check_eq(d_out.operand_b, x"22222222", "capture b", errs);
     check_eq(d_out.read_addr_1, "001", "capture ra1", errs);
@@ -69,7 +72,7 @@ begin
 
     -- hold
     en <= '0'; d_in.operand_a <= x"FFFFFFFF"; d_in.control <= CTRL_NOP; tick;
-    check(d_out.control = c_add, "hold ctrl", errs);
+    check(d_out.control = c_add_exp, "hold ctrl", errs);
     check_eq(d_out.operand_a, x"11111111", "hold a", errs);
 
     -- flush while en = 0: bubble inserted anyway
@@ -83,7 +86,7 @@ begin
     check_sl(d_out.control.write_port_1_enable, '0', "bubble does not write", errs);
 
     flush <= '0'; tick;
-    check(d_out.control = c_add, "normal again", errs);
+    check(d_out.control = c_add_exp, "normal again", errs);
     check_eq(d_out.operand_a, x"FFFFFFFF", "max a", errs);
 
     reset <= '1'; tick;

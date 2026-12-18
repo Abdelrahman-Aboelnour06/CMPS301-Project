@@ -247,6 +247,120 @@ package cpu_pkg is
   function sext16(v : std_logic_vector(15 downto 0)) return word_t;
   function zext16(v : std_logic_vector(15 downto 0)) return word_t;
 
+
+  -- -------------------------------------------------------------------------
+  -- Stage-trimmed compact control records (VHDL-93)
+  --   Total control FFs: 20 (D/X1) + 12 (X1/X2) + 5 (X2/M) + 4 (M/W) = 41 FFs
+  --   (down from 4 x 32 = 128 FFs -> -87 control FFs)
+  -- -------------------------------------------------------------------------
+  constant ALU_IN     : aluop_t := "1010";
+
+  -- Stack pointer operation encoding
+  constant SP_OP_NONE : std_logic_vector(1 downto 0) := "00";
+  constant SP_OP_PUSH : std_logic_vector(1 downto 0) := "01";
+  constant SP_OP_POP  : std_logic_vector(1 downto 0) := "10";
+
+  -- Flow / interrupt encoding (D..X2)
+  constant FLOW_NONE  : std_logic_vector(2 downto 0) := "000";
+  constant FLOW_RET   : std_logic_vector(2 downto 0) := "001";
+  constant FLOW_RTI   : std_logic_vector(2 downto 0) := "010";
+  constant FLOW_INT   : std_logic_vector(2 downto 0) := "011";
+  constant FLOW_HW    : std_logic_vector(2 downto 0) := "100";
+
+  -- Return encoding (X2..W)
+  constant RET_NONE   : std_logic_vector(1 downto 0) := "00";
+  constant RET_RET    : std_logic_vector(1 downto 0) := "01";
+  constant RET_RTI    : std_logic_vector(1 downto 0) := "10";
+
+  -- D -> X1 : 20 bits
+  type dx1_ctrl_t is record
+    alu_operation              : aluop_t;
+    reads_operand_a            : std_logic;
+    reads_operand_b            : std_logic;
+    update_zero_negative_flags : std_logic;
+    update_carry_flag          : std_logic;
+    memory_read                : std_logic;
+    memory_write               : std_logic;
+    sp_op                      : std_logic_vector(1 downto 0);
+    store_link_address         : std_logic;
+    jump_condition             : std_logic_vector(1 downto 0);
+    flow_op                    : std_logic_vector(2 downto 0);
+    write_port_1_enable        : std_logic;
+    write_out_port             : std_logic;
+  end record;
+
+  constant DX1_CTRL_NOP : dx1_ctrl_t := (
+    alu_operation              => ALU_PASSA,
+    reads_operand_a            => '0',
+    reads_operand_b            => '0',
+    update_zero_negative_flags => '0',
+    update_carry_flag          => '0',
+    memory_read                => '0',
+    memory_write               => '0',
+    sp_op                      => SP_OP_NONE,
+    store_link_address         => '0',
+    jump_condition             => "00",
+    flow_op                    => FLOW_NONE,
+    write_port_1_enable        => '0',
+    write_out_port             => '0');
+
+  -- X1 -> X2 : 12 bits
+  type x1x2_ctrl_t is record
+    memory_read         : std_logic;
+    memory_write        : std_logic;
+    sp_op               : std_logic_vector(1 downto 0);
+    store_link_address  : std_logic;
+    jump_condition      : std_logic_vector(1 downto 0);
+    flow_op             : std_logic_vector(2 downto 0);
+    write_port_1_enable : std_logic;
+    write_out_port      : std_logic;
+  end record;
+
+  constant X1X2_CTRL_NOP : x1x2_ctrl_t := (
+    memory_read         => '0',
+    memory_write        => '0',
+    sp_op               => SP_OP_NONE,
+    store_link_address  => '0',
+    jump_condition      => "00",
+    flow_op             => FLOW_NONE,
+    write_port_1_enable => '0',
+    write_out_port      => '0');
+
+  -- X2 -> M : 5 bits
+  type x2m_ctrl_t is record
+    memory_read         : std_logic;
+    ret_op              : std_logic_vector(1 downto 0);
+    write_port_1_enable : std_logic;
+    write_out_port      : std_logic;
+  end record;
+
+  constant X2M_CTRL_NOP : x2m_ctrl_t := (
+    memory_read         => '0',
+    ret_op              => RET_NONE,
+    write_port_1_enable => '0',
+    write_out_port      => '0');
+
+  -- M -> W : 4 bits
+  type mw_ctrl_t is record
+    ret_op              : std_logic_vector(1 downto 0);
+    write_port_1_enable : std_logic;
+    write_out_port      : std_logic;
+  end record;
+
+  constant MW_CTRL_NOP : mw_ctrl_t := (
+    ret_op              => RET_NONE,
+    write_port_1_enable => '0',
+    write_out_port      => '0');
+
+  function pack_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t;
+  function unpack_dx1_ctrl(c : dx1_ctrl_t) return ctrl_t;
+  function pack_x1x2_ctrl(c : ctrl_t) return x1x2_ctrl_t;
+  function unpack_x1x2_ctrl(c : x1x2_ctrl_t) return ctrl_t;
+  function pack_x2m_ctrl(c : ctrl_t) return x2m_ctrl_t;
+  function unpack_x2m_ctrl(c : x2m_ctrl_t) return ctrl_t;
+  function pack_mw_ctrl(c : ctrl_t) return mw_ctrl_t;
+  function unpack_mw_ctrl(c : mw_ctrl_t) return ctrl_t;
+
 end package cpu_pkg;
 
 package body cpu_pkg is
@@ -259,6 +373,220 @@ package body cpu_pkg is
   function zext16(v : std_logic_vector(15 downto 0)) return word_t is
   begin
     return std_logic_vector(resize(unsigned(v), WIDTH));
+  end function;
+
+
+  function pack_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t is
+    variable r : dx1_ctrl_t := DX1_CTRL_NOP;
+  begin
+    if c.result_from_in_port = '1' then
+      r.alu_operation := ALU_IN;
+    else
+      r.alu_operation := c.alu_operation;
+    end if;
+    r.reads_operand_a            := c.reads_operand_a;
+    r.reads_operand_b            := c.reads_operand_b;
+    r.update_zero_negative_flags := c.update_zero_negative_flags;
+    r.update_carry_flag          := c.update_carry_flag;
+    r.memory_read                := c.memory_read;
+    r.memory_write               := c.memory_write;
+    if c.stack_pointer_decrement = '1' then
+      r.sp_op := SP_OP_PUSH;
+    elsif c.stack_pointer_increment = '1' then
+      r.sp_op := SP_OP_POP;
+    else
+      r.sp_op := SP_OP_NONE;
+    end if;
+    r.store_link_address := c.store_link_address;
+    if c.is_conditional_jump = '1' then
+      r.jump_condition := c.jump_condition;
+    else
+      r.jump_condition := "00";
+    end if;
+    if c.is_return = '1' then
+      r.flow_op := FLOW_RET;
+    elsif c.is_return_from_interrupt = '1' then
+      r.flow_op := FLOW_RTI;
+    elsif c.is_software_interrupt = '1' then
+      r.flow_op := FLOW_INT;
+    elsif c.is_hardware_interrupt = '1' then
+      r.flow_op := FLOW_HW;
+    else
+      r.flow_op := FLOW_NONE;
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
+  end function;
+
+  function unpack_dx1_ctrl(c : dx1_ctrl_t) return ctrl_t is
+    variable r : ctrl_t := CTRL_NOP;
+  begin
+    r.alu_operation              := c.alu_operation;
+    if c.alu_operation = ALU_IN then
+      r.result_from_in_port := '1';
+    end if;
+    if c.alu_operation = ALU_PASSB or
+       (c.alu_operation = ALU_ADD and c.reads_operand_b = '0') then
+      r.alu_b_uses_immediate := '1';
+    end if;
+    r.reads_operand_a            := c.reads_operand_a;
+    r.reads_operand_b            := c.reads_operand_b;
+    r.update_zero_negative_flags := c.update_zero_negative_flags;
+    r.update_carry_flag          := c.update_carry_flag;
+    r.memory_read                := c.memory_read;
+    r.memory_write               := c.memory_write;
+    if c.sp_op = SP_OP_PUSH then
+      r.memory_address_from_sp  := '1';
+      r.stack_pointer_decrement := '1';
+    elsif c.sp_op = SP_OP_POP then
+      r.memory_address_from_sp  := '1';
+      r.stack_pointer_increment := '1';
+    elsif c.memory_write = '1' then
+      r.base_address_is_operand_b := '1';
+    end if;
+    r.store_link_address := c.store_link_address;
+    if c.jump_condition /= "00" then
+      r.is_conditional_jump := '1';
+      r.jump_condition      := c.jump_condition;
+    end if;
+    if c.flow_op = FLOW_RET then
+      r.is_return := '1';
+    elsif c.flow_op = FLOW_RTI then
+      r.is_return_from_interrupt := '1';
+    elsif c.flow_op = FLOW_INT then
+      r.is_software_interrupt := '1';
+    elsif c.flow_op = FLOW_HW then
+      r.is_hardware_interrupt := '1';
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
+  end function;
+
+  function pack_x1x2_ctrl(c : ctrl_t) return x1x2_ctrl_t is
+    variable r : x1x2_ctrl_t := X1X2_CTRL_NOP;
+  begin
+    r.memory_read  := c.memory_read;
+    r.memory_write := c.memory_write;
+    if c.stack_pointer_decrement = '1' then
+      r.sp_op := SP_OP_PUSH;
+    elsif c.stack_pointer_increment = '1' then
+      r.sp_op := SP_OP_POP;
+    else
+      r.sp_op := SP_OP_NONE;
+    end if;
+    r.store_link_address := c.store_link_address;
+    if c.is_conditional_jump = '1' then
+      r.jump_condition := c.jump_condition;
+    else
+      r.jump_condition := "00";
+    end if;
+    if c.is_return = '1' then
+      r.flow_op := FLOW_RET;
+    elsif c.is_return_from_interrupt = '1' then
+      r.flow_op := FLOW_RTI;
+    elsif c.is_software_interrupt = '1' then
+      r.flow_op := FLOW_INT;
+    elsif c.is_hardware_interrupt = '1' then
+      r.flow_op := FLOW_HW;
+    else
+      r.flow_op := FLOW_NONE;
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
+  end function;
+
+  function unpack_x1x2_ctrl(c : x1x2_ctrl_t) return ctrl_t is
+    variable r : ctrl_t := CTRL_NOP;
+  begin
+    r.memory_read  := c.memory_read;
+    r.memory_write := c.memory_write;
+    if c.sp_op = SP_OP_PUSH then
+      r.memory_address_from_sp  := '1';
+      r.stack_pointer_decrement := '1';
+    elsif c.sp_op = SP_OP_POP then
+      r.memory_address_from_sp  := '1';
+      r.stack_pointer_increment := '1';
+    elsif c.memory_write = '1' then
+      r.base_address_is_operand_b := '1';
+    end if;
+    r.store_link_address := c.store_link_address;
+    if c.jump_condition /= "00" then
+      r.is_conditional_jump := '1';
+      r.jump_condition      := c.jump_condition;
+    end if;
+    if c.flow_op = FLOW_RET then
+      r.is_return := '1';
+    elsif c.flow_op = FLOW_RTI then
+      r.is_return_from_interrupt := '1';
+    elsif c.flow_op = FLOW_INT then
+      r.is_software_interrupt := '1';
+    elsif c.flow_op = FLOW_HW then
+      r.is_hardware_interrupt := '1';
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
+  end function;
+
+  function pack_x2m_ctrl(c : ctrl_t) return x2m_ctrl_t is
+    variable r : x2m_ctrl_t := X2M_CTRL_NOP;
+  begin
+    r.memory_read := c.memory_read;
+    if c.is_return = '1' then
+      r.ret_op := RET_RET;
+    elsif c.is_return_from_interrupt = '1' then
+      r.ret_op := RET_RTI;
+    else
+      r.ret_op := RET_NONE;
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
+  end function;
+
+  function unpack_x2m_ctrl(c : x2m_ctrl_t) return ctrl_t is
+    variable r : ctrl_t := CTRL_NOP;
+  begin
+    r.memory_read := c.memory_read;
+    if c.ret_op = RET_RET then
+      r.is_return := '1';
+    elsif c.ret_op = RET_RTI then
+      r.is_return_from_interrupt := '1';
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
+  end function;
+
+  function pack_mw_ctrl(c : ctrl_t) return mw_ctrl_t is
+    variable r : mw_ctrl_t := MW_CTRL_NOP;
+  begin
+    if c.is_return = '1' then
+      r.ret_op := RET_RET;
+    elsif c.is_return_from_interrupt = '1' then
+      r.ret_op := RET_RTI;
+    else
+      r.ret_op := RET_NONE;
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
+  end function;
+
+  function unpack_mw_ctrl(c : mw_ctrl_t) return ctrl_t is
+    variable r : ctrl_t := CTRL_NOP;
+  begin
+    if c.ret_op = RET_RET then
+      r.is_return := '1';
+    elsif c.ret_op = RET_RTI then
+      r.is_return_from_interrupt := '1';
+    end if;
+    r.write_port_1_enable := c.write_port_1_enable;
+    r.write_out_port      := c.write_out_port;
+    return r;
   end function;
 
 end package body cpu_pkg;

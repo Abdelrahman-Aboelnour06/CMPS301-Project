@@ -17,6 +17,7 @@ architecture sim of tb_x2_m is
   signal d_in       : x2_m_t := X2_M_NOP;
   signal d_out      : x2_m_t;
   signal c_swap     : ctrl_t;
+  signal c_swap_exp : ctrl_t;
 begin
   clk <= not clk after 5 ns;
 
@@ -38,6 +39,10 @@ begin
     c.write_port_1_enable := '1';
     c.write_port_1_enable := '1';
     c_swap <= c;
+    -- D/X1/X2-only bits dropped at X2/M
+    c := CTRL_NOP;
+    c.write_port_1_enable := '1';
+    c_swap_exp <= c;
     wait;
   end process;
 
@@ -56,19 +61,19 @@ begin
     tick;
     check(d_out.control = CTRL_NOP, "reset bubble", errs);
     reset <= '0'; tick;
-    check(d_out.control = c_swap, "capture ctrl", errs);
+    check(d_out.control = c_swap_exp, "capture ctrl", errs);
     check_eq(d_out.result_1, x"80000000", "res1 min", errs);
     check_eq(d_out.write_addr_1, "000", "wa1 R0", errs);
 
     en <= '0'; d_in.result_1 <= x"00000000"; d_in.control <= CTRL_NOP; tick;
-    check(d_out.control = c_swap, "hold ctrl", errs);
+    check(d_out.control = c_swap_exp, "hold ctrl", errs);
     check_eq(d_out.result_1, x"80000000", "hold res1", errs);
 
     flush <= '1'; tick;
     check(d_out.control = CTRL_NOP, "flush beats hold", errs);
 
     flush <= '0'; en <= '1'; d_in.control <= c_swap; tick;
-    check(d_out.control = c_swap, "resume", errs);
+    check(d_out.control = c_swap_exp, "resume", errs);
     check_eq(d_out.result_1, x"00000000", "zero res1", errs);
 
     reset <= '1'; tick;

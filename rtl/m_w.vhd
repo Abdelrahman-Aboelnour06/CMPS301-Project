@@ -19,21 +19,29 @@ entity m_w is
 end entity m_w;
 
 architecture rtl of m_w is
+  signal ctrl_r : mw_ctrl_t := MW_CTRL_NOP;
   signal reg : m_w_t := M_W_NOP;
 begin
   process (clk)
   begin
     if rising_edge(clk) then
       if reset = '1' then
-        reg.control <= CTRL_NOP;
+        ctrl_r <= MW_CTRL_NOP;
       elsif flush = '1' or en = '1' then
         reg <= d_in;
+          ctrl_r <= pack_mw_ctrl(d_in.control);
         if flush = '1' then
-          reg.control <= CTRL_NOP;
+          ctrl_r <= MW_CTRL_NOP;
         end if;
       end if;
     end if;
   end process;
 
-  d_out <= reg;
+  process (reg, ctrl_r)
+    variable v : m_w_t;
+  begin
+    v         := reg;
+    v.control := unpack_mw_ctrl(ctrl_r);
+    d_out     <= v;
+  end process;
 end architecture rtl;

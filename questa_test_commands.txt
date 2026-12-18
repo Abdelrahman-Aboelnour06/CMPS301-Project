@@ -59,11 +59,12 @@ vsim -c "-gMEM_FILE=programs/isr_pulse.mem" "-gGOLDEN_FILE=programs/isr_pulse.go
 vsim -c "-gMEM_FILE=programs/poll2.mem" "-gGOLDEN_FILE=programs/poll2.golden" "-gIRQ_CYCLE=30" work.tb_system -do "set NumericStdNoWarnings 1; run -all; quit"
 
 
+# All 23 testbenches (unit + tb_top + tb_hazards + demo)
+make all
 
-
-
-
-
-
-
+# Individual programs
+make system
+make system MEM=programs/test2.mem GOLDEN=programs/test2.golden IN=00000300 IRQ=-1
+make system MEM=programs/isr_pulse.mem GOLDEN=programs/isr_pulse.golden IRQ=14
+make system MEM=programs/poll2.mem GOLDEN=programs/poll2.golden IRQ=30
 

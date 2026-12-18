@@ -125,6 +125,9 @@ infers M10K blocks. The register file is forced to logic (`ramstyle "logic"`).
 The mixed-port write-first behaviour needs bypass logic, which Quartus adds
 around the M10K.
 
+The `.xdc` files are legacy Vivado timing constraints. The course build uses
+the Quartus project settings above.
+
 ## 5. Top-level ports
 
 | port       | dir | width        | description                         |

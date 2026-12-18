@@ -329,14 +329,13 @@ unsigned int subflags(unsigned int a, unsigned int b) {
 }
 
 void push(unsigned int value) {
-    sp--;
     ram[sp & 0xFFF] = value;
+    sp--;
 }
 
 unsigned int pop() {
-    unsigned int value = ram[sp & 0xFFF];
     sp++;
-    return value;
+    return ram[sp & 0xFFF];
 }
 
 void branch(int *flag, unsigned int target) {

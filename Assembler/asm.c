@@ -146,8 +146,18 @@ int needed(int form) {
 
 unsigned int encode(struct mnemonic m, char *t[], int count) {
     unsigned int word = (unsigned int)m.opcode << 26;
-    if (count < needed(m.form))
-        error("missing operands for", t[0]);
+    if (count < needed(m.form)) {
+        // Allow LDD Rd, (Rs) and STD Rs1, (Rs2) with implicit 0 offset
+        if (m.form == MEMF && count == 3) {
+            t[3] = t[2];
+            t[2] = "0";
+            count = 4;
+        } else {
+            error("missing operands for", t[0]);
+        }
+    } else if (count > needed(m.form)) {
+        error("too many operands for", t[0]);
+    }
 
     if (m.form == RD)
         word |= getreg(t[1]) << 23;
@@ -192,7 +202,7 @@ unsigned int encode(struct mnemonic m, char *t[], int count) {
         word |= getimm(t[2]);
     }
     else if (m.form == JUMP)
-        word |= getimm(t[1]);
+        word |= getimm_unsigned(t[1]);
     else if (m.form == INTF) {
         long long index = getvalue(t[1]);
         if (index != 0 && index != 1)
@@ -221,7 +231,8 @@ void parseline(char *line, int pass) {
     strncpy(code, line, 255);
     code[255] = '\0';
     for (int i = 0; code[i] != '\0'; i++) {
-        if (code[i] == '#' || code[i] == ';') {
+        if (code[i] == '#' || code[i] == ';' ||
+            (code[i] == '/' && code[i + 1] == '/')) {
             code[i] = '\0';
             break;
         }

@@ -1,13 +1,9 @@
 -------------------------------------------------------------------------------
--- reset_fsm.vhd -- boot sequencer.
---   S_RST  : reset asserted. PC = 0 is presented to RAM Port A. All state
---            elements (SP <- 4095, CCR <- 0, intr_pending/in_ISR <- 0,
---            pipeline registers, register file) are cleared by the same
---            synchronous reset.
---   S_BOOT : first cycle after reset release; the registered Port-A output
---            holds M[0]. boot_load = '1' loads PC <- M[0].
---   S_RUN  : normal operation.
--- boot_busy = '1' in S_RST and S_BOOT (fetch squashed, PC only via boot).
+-- reset_fsm.vhd -- boot sequencer (1-FF boot_busy).
+--   On reset = '1', PC = 0 is presented to RAM Port A and IF/D is marked as a
+--   valid vector word ('1', '1'). boot_busy = '1' holds PC = 0 and IF/D for one
+--   cycle after reset release while registered Port A reads M[0], then drops
+--   to '0' so D's vector redirect loads PC <- M[0].
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -16,34 +12,23 @@ entity reset_fsm is
   port (
     clk       : in  std_logic;
     reset     : in  std_logic;
-    boot_busy : out std_logic;
-    boot_load : out std_logic;
-    state_out : out std_logic_vector(1 downto 0)   -- 00 RST, 01 BOOT, 10 RUN
+    boot_busy : out std_logic
   );
 end entity reset_fsm;
 
 architecture rtl of reset_fsm is
-  type state_t is (S_RST, S_BOOT, S_RUN);
-  signal st : state_t := S_RST;
+  signal busy_r : std_logic := '1';
 begin
   process (clk)
   begin
     if rising_edge(clk) then
       if reset = '1' then
-        st <= S_RST;
+        busy_r <= '1';
       else
-        case st is
-          when S_RST  => st <= S_BOOT;
-          when S_BOOT => st <= S_RUN;
-          when S_RUN  => st <= S_RUN;
-        end case;
+        busy_r <= '0';
       end if;
     end if;
   end process;
 
-  boot_busy <= '0' when st = S_RUN  else '1';
-  boot_load <= '1' when st = S_BOOT else '0';
-  state_out <= "00" when st = S_RST  else
-               "01" when st = S_BOOT else
-               "10";
+  boot_busy <= busy_r;
 end architecture rtl;

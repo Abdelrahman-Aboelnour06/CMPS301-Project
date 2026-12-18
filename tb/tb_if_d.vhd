@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 -- tb_if_d.vhd -- directed self-checking testbench for if_d.vhd
--- Reset, capture, hold (stall), flush (squash) and flush priority over hold,
--- is_vec propagation and clearing.
+-- Reset forces (1,1) boot vector (beating flush and hold), hold, capture,
+-- flush (squash) and flush priority over hold, is_vec propagation and clearing.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -33,12 +33,18 @@ begin
       wait for 1 ns;
     end procedure;
   begin
-    d_in.is_valid <= '1'; d_in.is_interrupt_vector <= '1';
+    d_in.is_valid <= '0'; d_in.is_interrupt_vector <= '0';
+    flush <= '1'; en <= '0';
     tick;
-    check_sl(d_out.is_valid, '0', "reset valid", errs);
-    check_sl(d_out.is_interrupt_vector, '0', "reset is_vec", errs);
+    check_sl(d_out.is_valid, '1', "reset valid", errs);
+    check_sl(d_out.is_interrupt_vector, '1', "reset is_vec", errs);
 
-    reset <= '0'; d_in.is_interrupt_vector <= '0'; tick;
+    -- hold reset vector when decode_enable = '0' (during boot_busy)
+    reset <= '0'; flush <= '0'; tick;
+    check_sl(d_out.is_valid, '1', "hold reset vector valid", errs);
+    check_sl(d_out.is_interrupt_vector, '1', "hold reset vector is_vec", errs);
+
+    en <= '1'; d_in.is_valid <= '1'; d_in.is_interrupt_vector <= '0'; tick;
     check_sl(d_out.is_valid, '1', "capture valid", errs);
     check_sl(d_out.is_interrupt_vector, '0', "capture is_vec", errs);
 
@@ -71,9 +77,14 @@ begin
     check_sl(d_out.is_valid, '1', "re-capture valid", errs);
     check_sl(d_out.is_interrupt_vector, '1', "re-capture is_vec", errs);
 
-    reset <= '1'; tick;
-    check_sl(d_out.is_valid, '0', "reset again valid", errs);
-    check_sl(d_out.is_interrupt_vector, '0', "reset again is_vec", errs);
+    flush <= '1'; tick;
+    check_sl(d_out.is_valid, '0', "flush before reset valid", errs);
+    check_sl(d_out.is_interrupt_vector, '0', "flush before reset is_vec", errs);
+
+    reset <= '1'; flush <= '1'; en <= '0';
+    d_in.is_valid <= '0'; d_in.is_interrupt_vector <= '0'; tick;
+    check_sl(d_out.is_valid, '1', "reset again valid", errs);
+    check_sl(d_out.is_interrupt_vector, '1', "reset again is_vec", errs);
     finish_tb("tb_if_d", errs);
     wait;
   end process;

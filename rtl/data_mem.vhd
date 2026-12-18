@@ -6,8 +6,8 @@
 --            are driven by the X2 stage and captured by the RAM input
 --            registers at the X2->M clock edge; q_b is valid during M.
 --
--- Read-during-write behaviour is WRITE-FIRST on both ports:
---   * Port B same-port: q_b returns the data being written.
+-- Read-during-write behaviour:
+--   * Port B: plain read (when we_b = '1', qb_r holds its previous value).
 --   * Mixed port: if Port A reads the address Port B writes in the same
 --     cycle, q_a returns the NEW data (fetch sees the store).
 --     On Cyclone V Quartus implements this with bypass logic around the
@@ -67,10 +67,9 @@ begin
         end if;
       end if;
 
-      -- Port B: pure BRAM write-first
+      -- Port B: plain read (output register holds previous value on write)
       if we_b = '1' then
         ram(to_integer(unsigned(addr_b))) <= din_b;
-        qb_r <= din_b;
       else
         qb_r <= ram(to_integer(unsigned(addr_b)));
       end if;

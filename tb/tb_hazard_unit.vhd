@@ -20,7 +20,6 @@ architecture sim of tb_hazard_unit is
   signal d_redirect_req : std_logic := '0';
   signal mispredict     : std_logic := '0';
   signal boot_busy      : std_logic := '0';
-  signal boot_load      : std_logic := '0';
   signal stall, d_redirect, fetch_hold, w_load : std_logic;
   signal halt_stop, halted, ifd_flush, dx1_flush, x1x2_flush, pc_en : std_logic;
 
@@ -77,7 +76,7 @@ begin
               d_ra2 => d_ra2, d_redirect_req => d_redirect_req,
               x1_ctrl => x1_ctrl, x1_wa1 => x1_wa1, x2_ctrl => x2_ctrl,
               m_ctrl => m_ctrl, w_ctrl => w_ctrl, mispredict => mispredict,
-              boot_busy => boot_busy, boot_load => boot_load, stall => stall,
+              boot_busy => boot_busy, stall => stall,
               d_redirect => d_redirect, fetch_hold => fetch_hold,
               w_load => w_load, halt_stop => halt_stop, halted => halted,
               ifd_flush => ifd_flush, dx1_flush => dx1_flush,
@@ -94,7 +93,7 @@ begin
     begin
       d_ctrl <= CTRL_NOP; x1_ctrl <= CTRL_NOP; x2_ctrl <= CTRL_NOP;
       m_ctrl <= CTRL_NOP; w_ctrl <= CTRL_NOP; d_redirect_req <= '0';
-      mispredict <= '0'; boot_busy <= '0'; boot_load <= '0';
+      mispredict <= '0'; boot_busy <= '0';
     end procedure;
   begin
     tick;
@@ -223,11 +222,18 @@ begin
     check_sl(halted, '0', "reset clears halted", errs);
     boot_busy <= '1';
     wait for 1 ns;
-    check_sl(pc_en, '0', "RST: PC held", errs);
-    check_sl(ifd_flush, '1', "boot squashes fetch", errs);
-    boot_load <= '1';
+    check_sl(pc_en, '0', "boot_busy holds PC", errs);
+    check_sl(ifd_flush, '0', "boot_busy does not flush IF/D", errs);
+    d_redirect_req <= '1';
     wait for 1 ns;
-    check_sl(pc_en, '1', "BOOT: PC loads M[0]", errs);
+    check_sl(d_redirect, '0', "boot_busy blocks D redirect", errs);
+    check_sl(ifd_flush, '0', "blocked redirect does not flush IF/D", errs);
+    check_sl(pc_en, '0', "boot_busy holds PC during vector", errs);
+    boot_busy <= '0';
+    wait for 1 ns;
+    check_sl(d_redirect, '1', "boot vector redirects after boot_busy", errs);
+    check_sl(ifd_flush, '1', "boot vector flushes IF/D", errs);
+    check_sl(pc_en, '1', "boot vector loads PC <- M[0]", errs);
     idle;
 
     finish_tb("tb_hazard_unit", errs);

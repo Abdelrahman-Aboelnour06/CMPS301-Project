@@ -4,6 +4,7 @@
 -- (held by the Port-A clock enable); this register carries its side-band:
 --   valid  : the word is a real fetched word (0 = squashed / bubble)
 --   is_vec : the word is an interrupt/INT vector, not an instruction
+-- reset forces (valid='1', is_vec='1') so D's vector redirect boots PC <- M[0].
 -- flush has priority over en (hold).
 -------------------------------------------------------------------------------
 library ieee;
@@ -28,8 +29,8 @@ begin
   begin
     if rising_edge(clk) then
       if reset = '1' then
-        reg.is_valid <= '0';
-        reg.is_interrupt_vector <= '0';
+        reg.is_valid <= '1';
+        reg.is_interrupt_vector <= '1';
       elsif flush = '1' then
         reg.is_valid  <= '0';
         reg.is_interrupt_vector <= '0';

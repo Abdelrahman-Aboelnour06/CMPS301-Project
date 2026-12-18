@@ -14,6 +14,7 @@
 --   SHR        a >> s (logical)  *  *  last bit out a(s-1)   1 if s/=0
 --   PASSB      b                 *  *  -                     0
 --   SETC       a                 *  *  1                     1
+--   IN         in_port           *  *  -                     0
 -- z = (y = 0), n = y(31). cv = '1' means c is meaningful (C may be written).
 -- s = shamt = Imm[4:0].
 -------------------------------------------------------------------------------
@@ -24,9 +25,10 @@ use work.cpu_pkg.all;
 
 entity alu is
   port (
-    a     : in  word_t;
-    b     : in  word_t;
-    shamt : in  std_logic_vector(4 downto 0);
+    a       : in  word_t;
+    b       : in  word_t;
+    in_port : in  word_t;
+    shamt   : in  std_logic_vector(4 downto 0);
     op    : in  aluop_t;
     y     : out word_t;
     z     : out std_logic;
@@ -51,7 +53,7 @@ architecture rtl of alu is
 
 begin
 
-  process (a, b, shamt, op)
+  process (a, b, in_port, shamt, op)
     variable s34    : unsigned(WIDTH+1 downto 0);
     variable b_eff  : word_t;
     variable cin    : std_logic;
@@ -94,6 +96,8 @@ begin
         cvv := '1';
       when ALU_AND =>
         r := a and b;
+      when ALU_IN =>
+        r := in_port;
       when ALU_SHL | ALU_SHR =>
         if op = ALU_SHL then
           x := reverse(unsigned(a));

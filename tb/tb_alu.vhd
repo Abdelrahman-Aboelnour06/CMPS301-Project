@@ -13,25 +13,27 @@ entity tb_alu is
 end entity tb_alu;
 
 architecture sim of tb_alu is
-  signal a, b, y   : word_t := (others => '0');
+  signal a, b, in_port, y : word_t := (others => '0');
   signal shamt     : std_logic_vector(4 downto 0) := (others => '0');
   signal op        : aluop_t := ALU_PASSA;
   signal z, n, c, cv : std_logic := '0';
 begin
   dut : entity work.alu
-    port map (a => a, b => b, shamt => shamt, op => op,
+    port map (a => a, b => b, in_port => in_port, shamt => shamt, op => op,
               y => y, z => z, n => n, c => c, cv => cv);
 
   stim : process
     variable errs : natural := 0;
 
     procedure t(o : aluop_t; av, bv : word_t; s : natural; ey : word_t;
-                ez, en, ec, ecv : std_logic; name : string) is
+                ez, en, ec, ecv : std_logic; name : string;
+                inv : word_t := WORD_ZERO) is
     begin
-      op    <= o;
-      a     <= av;
-      b     <= bv;
-      shamt <= std_logic_vector(to_unsigned(s, 5));
+      op      <= o;
+      a       <= av;
+      b       <= bv;
+      in_port <= inv;
+      shamt   <= std_logic_vector(to_unsigned(s, 5));
       wait for 1 ns;
       check_eq(y, ey, name & " y", errs);
       check_sl(z, ez, name & " z", errs);
@@ -94,8 +96,11 @@ begin
     t(ALU_PASSB, x"00000001", x"FFFF8000",  0, x"FFFF8000", '0', '1', '0', '0', "PASSB 00000001,FFFF8000,0");
     t(ALU_SETC , x"0000ABCD", x"00000000",  0, x"0000ABCD", '0', '0', '1', '1', "SETC 0000ABCD,00000000,0");
     t(ALU_SETC , x"00000000", x"00000000",  0, x"00000000", '1', '0', '1', '1', "SETC 00000000,00000000,0");
+    t(ALU_IN   , x"11111111", x"22222222",  0, x"CAFEBABE", '0', '1', '0', '0', "IN CAFEBABE", x"CAFEBABE");
+    t(ALU_IN   , x"FFFFFFFF", x"FFFFFFFF",  0, x"00000000", '1', '0', '0', '0', "IN 00000000", x"00000000");
+    t(ALU_IN   , x"00000000", x"00000000",  0, x"00000300", '0', '0', '0', '0', "IN 00000300", x"00000300");
     -- undefined op code behaves as PASSA
-    t("1111", x"0000ABCD", x"00001111", 0, x"0000ABCD", '0', '0', '0', '0', "undefined op");
+    t("1111", x"0000ABCD", x"00001111", 0, x"0000ABCD", '0', '0', '0', '0', "undefined op", x"DEADBEEF");
 
     finish_tb("tb_alu", errs);
     wait;

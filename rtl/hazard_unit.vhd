@@ -41,7 +41,6 @@ entity hazard_unit is
     mispredict     : in  std_logic;
     -- reset FSM
     boot_busy      : in  std_logic;
-    boot_load      : in  std_logic;
     -- outputs
     stall          : out std_logic;
     d_redirect     : out std_logic;
@@ -74,7 +73,7 @@ begin
                        (d_ctrl.reads_operand_b = '1' and d_ra2 = x1_wa1)) else '0';
   stall_i <= x1_load and use_hit and not mispredict;
 
-  redir_i <= d_redirect_req and not mispredict;
+  redir_i <= d_redirect_req and not mispredict and not boot_busy;
 
   hold_i <= d_ctrl.is_return  or d_ctrl.is_return_from_interrupt  or
             x1_ctrl.is_return or x1_ctrl.is_return_from_interrupt or
@@ -103,10 +102,10 @@ begin
   halt_stop  <= hstop_i;
   halted     <= halted_r;
 
-  ifd_flush  <= boot_busy or mispredict or redir_i or hold_i or hstop_i;
+  ifd_flush  <= mispredict or redir_i or hold_i or hstop_i;
   dx1_flush  <= stall_i or mispredict;
   x1x2_flush <= mispredict;
 
-  pc_en <= boot_load or wload_i or mispredict or redir_i or
+  pc_en <= wload_i or mispredict or redir_i or
            not (stall_i or hold_i or hstop_i or boot_busy);
 end architecture rtl;

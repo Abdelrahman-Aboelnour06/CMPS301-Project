@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 -- tb_data_mem.vhd -- directed self-checking testbench for data_mem.vhd
--- INIT image, Port-A / Port-B reads, Port-B write, write-first on the same
--- port, mixed-port write-first (fetch sees the store), Port-A enable hold,
+-- INIT image, Port-A / Port-B reads, Port-B write (plain read on Port B),
+-- mixed-port write-first (fetch sees the store), Port-A enable hold,
 -- simultaneous independent accesses, boundary addresses 0 and 4095.
 -------------------------------------------------------------------------------
 library ieee;
@@ -61,9 +61,9 @@ begin
     check_eq(q_a, x"CAFEBABE", "A reads M[100]", errs);
     check_eq(q_b, x"11111111", "B reads M[1]", errs);
 
-    -- write through B, same-port write-first
+    -- write through B, plain read (q_b holds previous value during write)
     addr_b <= a12(200); din_b <= x"12345678"; we_b <= '1'; tick;
-    check_eq(q_b, x"12345678", "B write-first", errs);
+    check_eq(q_b, x"11111111", "B holds q_b on write", errs);
     we_b <= '0'; tick;
     check_eq(q_b, x"12345678", "B reads back", errs);
 
@@ -76,8 +76,9 @@ begin
     -- independent simultaneous accesses
     addr_a <= a12(100); addr_b <= a12(4095); din_b <= x"00000000"; we_b <= '1'; tick;
     check_eq(q_a, x"CAFEBABE", "A unaffected by other-address write", errs);
+    check_eq(q_b, x"0BADF00D", "B holds q_b on write to M[4095]", errs);
+    we_b <= '0'; tick;
     check_eq(q_b, x"00000000", "B wrote M[4095]=0", errs);
-    we_b <= '0';
 
     -- Port A enable low holds its output
     addr_a <= a12(1); en_a <= '0'; tick;

@@ -76,15 +76,16 @@ package cpu_pkg is
   -- ALU operation codes
   -- -------------------------------------------------------------------------
   constant ALU_PASSA : aluop_t := "0000";  -- y = a
-  constant ALU_NOT   : aluop_t := "0001";  -- y = not a
-  constant ALU_INC   : aluop_t := "0010";  -- y = a + 1
-  constant ALU_ADD   : aluop_t := "0011";  -- y = a + b
-  constant ALU_SUB   : aluop_t := "0100";  -- y = a - b
-  constant ALU_AND   : aluop_t := "0101";  -- y = a and b
-  constant ALU_SHL   : aluop_t := "0110";  -- y = a << shamt
-  constant ALU_SHR   : aluop_t := "0111";  -- y = a >> shamt (logical)
+  constant ALU_NOT   : aluop_t := "0001";  -- y = not a          (= OP_NOT[3:0])
+  constant ALU_INC   : aluop_t := "0010";  -- y = a + 1          (= OP_INC[3:0])
+  constant ALU_SUB   : aluop_t := "0011";  -- y = a - b          (= OP_SUB[3:0])
+  constant ALU_AND   : aluop_t := "0100";  -- y = a and b        (= OP_AND[3:0])
+  constant ALU_IN    : aluop_t := "0101";  -- y = in_port        (= OP_IN[3:0])
+  constant ALU_SHR   : aluop_t := "0110";  -- y = a >> shamt     (= OP_SHR[3:0])
+  constant ALU_SHL   : aluop_t := "0111";  -- y = a << shamt     (= OP_SHL[3:0])
   constant ALU_PASSB : aluop_t := "1000";  -- y = b
   constant ALU_SETC  : aluop_t := "1001";  -- y = a, c = 1
+  constant ALU_ADD   : aluop_t := "1010";  -- y = a + b
 
   -- Jcc condition codes (= opcode bits [1:0])
   constant COND_Z : std_logic_vector(1 downto 0) := "01";
@@ -111,7 +112,6 @@ package cpu_pkg is
     write_port_1_enable           : std_logic;                            -- RF write port 1
     update_zero_negative_flags    : std_logic;                            -- update Z and N
     update_carry_flag             : std_logic;                            -- update C
-    result_from_in_port           : std_logic;                            -- result = IN.PORT
     write_out_port                : std_logic;                            -- OUT.PORT <- result in W
     memory_read                   : std_logic;                            -- RAM port-B read
     memory_write                  : std_logic;                            -- RAM port-B write
@@ -141,7 +141,6 @@ package cpu_pkg is
     write_port_1_enable           => '0',
     update_zero_negative_flags    => '0',
     update_carry_flag             => '0',
-    result_from_in_port           => '0',
     write_out_port                => '0',
     memory_read                   => '0',
     memory_write                  => '0',
@@ -239,7 +238,6 @@ package cpu_pkg is
   --   Total control FFs: 20 (D/X1) + 12 (X1/X2) + 6 (X2/M) + 5 (M/W) = 43 FFs
   --   (down from 4 x 31 = 124 FFs -> -81 control FFs)
   -- -------------------------------------------------------------------------
-  constant ALU_IN     : aluop_t := "1010";
 
   -- Stack pointer operation encoding
   constant SP_OP_NONE : std_logic_vector(1 downto 0) := "00";
@@ -370,11 +368,7 @@ package body cpu_pkg is
     variable r : dx1_ctrl_t := DX1_CTRL_NOP;
   begin
     r.is_real_instruction := c.is_real_instruction;
-    if c.result_from_in_port = '1' then
-      r.alu_operation := ALU_IN;
-    else
-      r.alu_operation := c.alu_operation;
-    end if;
+    r.alu_operation              := c.alu_operation;
     r.reads_operand_a            := c.reads_operand_a;
     r.reads_operand_b            := c.reads_operand_b;
     r.update_zero_negative_flags := c.update_zero_negative_flags;
@@ -414,9 +408,6 @@ package body cpu_pkg is
   begin
     r.is_real_instruction        := c.is_real_instruction;
     r.alu_operation              := c.alu_operation;
-    if c.alu_operation = ALU_IN then
-      r.result_from_in_port := '1';
-    end if;
     if c.alu_operation = ALU_PASSB or
        (c.alu_operation = ALU_ADD and c.reads_operand_b = '0') then
       r.alu_b_uses_immediate := '1';

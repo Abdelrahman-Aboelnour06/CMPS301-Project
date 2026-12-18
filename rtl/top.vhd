@@ -38,8 +38,6 @@ architecture rtl of top is
 
   -- ------------------------------------------------------------ Reset / Boot
   signal boot_busy      : std_logic := '1';
-  signal boot_load      : std_logic := '0';
-  signal boot_state     : std_logic_vector(1 downto 0) := "00";
 
   -- ------------------------------------------------------------ Fetch (F)
   signal current_pc           : word_t := WORD_ZERO;
@@ -95,7 +93,6 @@ architecture rtl of top is
   signal alu_n          : std_logic := '0';
   signal alu_c          : std_logic := '0';
   signal alu_cv         : std_logic := '0';
-  signal execute1_result_1        : word_t := WORD_ZERO;
   signal ccr_zn_we      : std_logic := '0';
   signal ccr_c_we       : std_logic := '0';
   signal ccr_save       : std_logic := '0';
@@ -159,9 +156,7 @@ begin
     port map (
       clk       => clk,
       reset     => reset,
-      boot_busy => boot_busy,
-      boot_load => boot_load,
-      state_out => boot_state);
+      boot_busy => boot_busy);
 
   -- =========================================================================
   -- 1. FETCH STAGE (F) & IF/D PIPELINE REGISTER
@@ -169,11 +164,9 @@ begin
   u_pc_mux : entity work.pc_mux
     port map (
       pc_plus1    => pc_plus_1,
-      boot_target => fetch_ram_data,
       w_target    => mem_ram_data,
       x2_target   => x1_x2_reg.result_1,
       d_target    => decode_branch_target,
-      sel_boot    => boot_load,
       sel_w       => w_load,
       sel_x2      => mispredict,
       sel_d       => d_redirect,
@@ -194,7 +187,7 @@ begin
   irq_front_busy <= if_d_reg.is_valid or vec_fetch_r;
   irq_block_fetch <= irq_drain and not vec_fetch_r;
   ram_fetch_hold <= stall or irq_block_fetch or halt_stop;
-  decode_enable <= not stall;
+  decode_enable <= not stall and not boot_busy;
   pc_write_enable <= pc_enable_normal and
                      (not irq_drain or w_load or mispredict or d_redirect);
 
@@ -340,7 +333,6 @@ begin
       w_ctrl         => m_w_reg.control,
       mispredict     => mispredict,
       boot_busy      => boot_busy,
-      boot_load      => boot_load,
       stall          => stall,
       d_redirect     => d_redirect,
       fetch_hold     => fetch_hold,
@@ -401,17 +393,16 @@ begin
 
   u_alu : entity work.alu
     port map (
-      a     => forwarded_operand_a,
-      b     => alu_b,
-      shamt => d_x1_reg.aux(4 downto 0),
-      op    => d_x1_reg.control.alu_operation,
-      y     => alu_y,
-      z     => alu_z,
-      n     => alu_n,
-      c     => alu_c,
-      cv    => alu_cv);
-
-  execute1_result_1 <= in_port when d_x1_reg.control.result_from_in_port = '1' else alu_y;
+      a       => forwarded_operand_a,
+      b       => alu_b,
+      in_port => in_port,
+      shamt   => d_x1_reg.aux(4 downto 0),
+      op      => d_x1_reg.control.alu_operation,
+      y       => alu_y,
+      z       => alu_z,
+      n       => alu_n,
+      c       => alu_c,
+      cv      => alu_cv);
 
   ccr_zn_we   <= d_x1_reg.control.update_zero_negative_flags and not mispredict;
   ccr_c_we    <= d_x1_reg.control.update_carry_flag and alu_cv and not mispredict;
@@ -435,7 +426,7 @@ begin
 
   x1x2_in <= (
     control               => d_x1_reg.control,
-    result_1              => execute1_result_1,
+    result_1              => alu_y,
     operand_b             => forwarded_operand_b,
     write_addr_1          => d_x1_reg.write_addr_1,
     aux                   => d_x1_reg.aux);

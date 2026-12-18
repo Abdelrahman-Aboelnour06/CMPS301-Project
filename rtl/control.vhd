@@ -139,14 +139,17 @@ begin
         when OP_JMP =>
           c.is_jump := '1';
         when OP_JZ | OP_JN | OP_JC =>
+          c.alu_operation := ALU_PASSB;
+          c.alu_b_uses_immediate := '1';
           c.is_conditional_jump := '1';
           c.jump_condition := opcode(1 downto 0);
         when OP_CALL =>
+          c.alu_operation := ALU_PASSB;
+          c.alu_b_uses_immediate := '1';
           c.is_call := '1';
           c.memory_write := '1';
           c.memory_address_from_sp := '1';
           c.stack_pointer_decrement := '1';
-          c.store_link_address := '1';
         when OP_RET =>
           c.is_return := '1';
           c.memory_read := '1';
@@ -158,11 +161,12 @@ begin
           c.memory_address_from_sp := '1';
           c.stack_pointer_increment := '1';
         when OP_INT =>
+          c.alu_operation := ALU_PASSB;
+          c.alu_b_uses_immediate := '1';
           c.is_software_interrupt := '1';
           c.memory_write := '1';
           c.memory_address_from_sp := '1';
           c.stack_pointer_decrement := '1';
-          c.store_link_address := '1';
         when others =>
           null;                       -- undefined opcode: NOP
       end case;
@@ -174,8 +178,8 @@ begin
   -- redirect fetch to vector M[1], save CCR to shadow, set in_ISR (X2).
   hw <= (
          is_real_instruction           => '1',
-         alu_operation                 => ALU_PASSA,
-         alu_b_uses_immediate          => '0',
+         alu_operation                 => ALU_PASSB,
+         alu_b_uses_immediate          => '1',
          reads_operand_a               => '0',
          reads_operand_b               => '0',
          read_port_1_uses_rdst         => '0',
@@ -190,7 +194,6 @@ begin
          memory_address_from_sp        => '1',
          stack_pointer_decrement       => '1',
          stack_pointer_increment       => '0',
-         store_link_address            => '1',
          base_address_is_operand_b     => '0',
          is_jump                       => '0',
          is_call                       => '0',

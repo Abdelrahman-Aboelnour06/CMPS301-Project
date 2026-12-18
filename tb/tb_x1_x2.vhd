@@ -54,17 +54,16 @@ begin
     en <= '1';
     wait for 1 ns;
     d_in.control <= c_st; d_in.result_1 <= x"00000001";
-    d_in.operand_b <= x"0000000B"; d_in.immediate <= x"0004";
-    d_in.write_addr_1 <= "111"; d_in.link_address <= x"00000100";
+    d_in.operand_b <= x"0000000B"; d_in.aux <= x"00000104";
+    d_in.write_addr_1 <= "111";
     tick;
     check(d_out.control = CTRL_NOP, "reset bubble", errs);
     reset <= '0'; tick;
     check(d_out.control = c_st_exp, "capture ctrl", errs);
     check_eq(d_out.result_1, x"00000001", "res1", errs);
     check_eq(d_out.operand_b, x"0000000B", "b", errs);
-    check_eq(d_out.immediate, x"0004", "imm", errs);
+    check_eq(d_out.aux, x"00000104", "aux", errs);
     check_eq(d_out.write_addr_1, "111", "wa1", errs);
-    check_eq(d_out.link_address, x"00000100", "link", errs);
 
     en <= '0'; d_in.result_1 <= x"FFFFFFFF"; tick;
     check_eq(d_out.result_1, x"00000001", "hold", errs);

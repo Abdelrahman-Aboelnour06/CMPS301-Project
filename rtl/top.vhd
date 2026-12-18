@@ -76,10 +76,8 @@ architecture rtl of top is
   signal rename_map                  : rename_map_t := RENAME_MAP_RESET;
   signal regfile_read_data_1         : word_t := WORD_ZERO;
   signal regfile_read_data_2         : word_t := WORD_ZERO;
-  signal decode_immediate          : imm16_t := IMM16_ZERO;
-  signal decode_immediate_unsigned        : std_logic := '0';
+  signal decode_aux                  : word_t := WORD_ZERO;
   signal decode_jump_target_imm        : word_t := WORD_ZERO;
-  signal decode_link_address         : word_t := WORD_ZERO;
   signal decode_sw_int_vector_addr      : word_t := WORD_ZERO;
   signal decode_branch_target       : word_t := WORD_ZERO;
   signal decode_redirect_request : std_logic := '0';
@@ -92,7 +90,6 @@ architecture rtl of top is
   -- ------------------------------------------------------------ Execute-1 (X1)
   signal forwarded_operand_a, forwarded_operand_b         : word_t := WORD_ZERO;
   signal forward_select_a, forward_select_b : std_logic_vector(1 downto 0) := "00";
-  signal x1_imm_ext     : word_t := WORD_ZERO;
   signal alu_b, alu_y   : word_t := WORD_ZERO;
   signal alu_z          : std_logic := '0';
   signal alu_n          : std_logic := '0';
@@ -117,7 +114,6 @@ architecture rtl of top is
   signal stack_pointer_value         : word_t := SP_RESET;
   signal stack_pointer_mem_addr        : word_t := SP_RESET;
   signal execute2_mem_addr       : word_t := WORD_ZERO;
-  signal execute2_store_data       : word_t := WORD_ZERO;
   signal execute2_mem_write      : std_logic := '0';
   signal taken          : std_logic := '0';
   signal mispredict     : std_logic := '0';
@@ -175,7 +171,7 @@ begin
       pc_plus1    => pc_plus_1,
       boot_target => fetch_ram_data,
       w_target    => mem_ram_data,
-      x2_target   => x1_x2_reg.link_address,
+      x2_target   => x1_x2_reg.result_1,
       d_target    => decode_branch_target,
       sel_boot    => boot_load,
       sel_w       => w_load,
@@ -227,8 +223,7 @@ begin
 
   ifd_in <= (
     is_valid              => not irq_block_fetch,
-    is_interrupt_vector   => vec_fetch_r,
-    program_counter       => current_pc);
+    is_interrupt_vector   => vec_fetch_r);
 
   u_if_d : entity work.if_d
     port map (
@@ -281,11 +276,14 @@ begin
                     else rename_map(to_integer(unsigned(f_rs2)));
   decode_write_addr_1 <= rename_map(to_integer(unsigned(f_rdst)));
 
-  decode_immediate     <= instruction_word(15 downto 0);
-  decode_immediate_unsigned   <= '1' when opcode = OP_LDM else '0';
+  decode_aux <= current_pc when (ctrl_d.is_call = '1' or
+                                 ctrl_d.is_software_interrupt = '1' or
+                                 ctrl_d.is_hardware_interrupt = '1' or
+                                 ctrl_d.is_conditional_jump = '1') else
+                zext16(instruction_word(15 downto 0)) when opcode = OP_LDM else
+                sext16(instruction_word(15 downto 0));
   decode_jump_target_imm   <= zext16(instruction_word(15 downto 0));
   decode_sw_int_vector_addr <= x"0000000" & "001" & instruction_word(16);             -- 2 + index
-  decode_link_address    <= current_pc;
 
   decode_branch_target <= instruction_word       when decode_is_vector_word                   = '1' else
               x"00000001" when ctrl_d.is_hardware_interrupt = '1' else
@@ -361,9 +359,7 @@ begin
     read_addr_1           => decode_read_addr_1,
     read_addr_2           => decode_read_addr_2,
     write_addr_1          => decode_write_addr_1,
-    immediate             => decode_immediate,
-    immediate_unsigned    => decode_immediate_unsigned,
-    link_address          => decode_link_address);
+    aux                   => decode_aux);
 
   u_d_x1 : entity work.d_x1
     port map (
@@ -401,14 +397,13 @@ begin
       sel_a    => forward_select_a,
       sel_b    => forward_select_b);
 
-  x1_imm_ext <= zext16(d_x1_reg.immediate) when d_x1_reg.immediate_unsigned = '1' else sext16(d_x1_reg.immediate);
-  alu_b <= x1_imm_ext when d_x1_reg.control.alu_b_uses_immediate = '1' else forwarded_operand_b;
+  alu_b <= d_x1_reg.aux when d_x1_reg.control.alu_b_uses_immediate = '1' else forwarded_operand_b;
 
   u_alu : entity work.alu
     port map (
       a     => forwarded_operand_a,
       b     => alu_b,
-      shamt => d_x1_reg.immediate(4 downto 0),
+      shamt => d_x1_reg.aux(4 downto 0),
       op    => d_x1_reg.control.alu_operation,
       y     => alu_y,
       z     => alu_z,
@@ -442,9 +437,8 @@ begin
     control               => d_x1_reg.control,
     result_1              => execute1_result_1,
     operand_b             => forwarded_operand_b,
-    immediate             => d_x1_reg.immediate,
     write_addr_1          => d_x1_reg.write_addr_1,
-    link_address          => d_x1_reg.link_address);
+    aux                   => d_x1_reg.aux);
 
   u_x1_x2 : entity work.x1_x2
     port map (
@@ -463,7 +457,7 @@ begin
   u_addr_adder : entity work.addr_adder
     port map (
       base   => execute2_base_addr,
-      offset => sext16(x1_x2_reg.immediate),
+      offset => x1_x2_reg.aux,
       ea     => execute2_effective_addr);
 
   u_sp : entity work.sp_unit
@@ -476,7 +470,6 @@ begin
       addr  => stack_pointer_mem_addr);
 
   execute2_mem_addr <= stack_pointer_mem_addr   when x1_x2_reg.control.memory_address_from_sp = '1' else execute2_effective_addr;
-  execute2_store_data <= x1_x2_reg.link_address when x1_x2_reg.control.store_link_address = '1'     else x1_x2_reg.result_1;
   execute2_mem_write  <= x1_x2_reg.control.memory_write and not reset;
 
   u_branch : entity work.branch_check
@@ -498,7 +491,7 @@ begin
       q_a    => fetch_ram_data,
       addr_b => execute2_mem_addr(MEMINDEX-1 downto 0),
       we_b   => execute2_mem_write,
-      din_b  => execute2_store_data,
+      din_b  => x1_x2_reg.result_1,
       q_b    => mem_ram_data);
 
   x2m_in <= (

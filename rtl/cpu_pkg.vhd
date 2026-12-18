@@ -27,7 +27,6 @@ package cpu_pkg is
   subtype maddr_t is std_logic_vector(MEMINDEX-1 downto 0);
   subtype aluop_t is std_logic_vector(ALUOP-1 downto 0);
   subtype opcode_t is std_logic_vector(5 downto 0);
-  subtype imm16_t  is std_logic_vector(15 downto 0);
 
   type reg_array_t is array (0 to NREGS-1) of word_t;
   type rename_map_t is array (0 to 7) of raddr_t;
@@ -37,7 +36,6 @@ package cpu_pkg is
   type mem_t       is array (0 to MEMDEPTH-1) of word_t;
 
   constant WORD_ZERO  : word_t  := (others => '0');
-  constant IMM16_ZERO : imm16_t := (others => '0');
   constant MEM_ZERO  : mem_t  := (others => (others => '0'));
   constant SP_RESET  : word_t := x"00000FFF";   -- 4095
 
@@ -120,7 +118,6 @@ package cpu_pkg is
     memory_address_from_sp        : std_logic;                            -- RAM address from SP unit
     stack_pointer_decrement       : std_logic;                            -- push: SP <- SP-1, addr=SP-1
     stack_pointer_increment       : std_logic;                            -- pop : addr=SP, SP <- SP+1
-    store_link_address            : std_logic;                            -- store data = link (PC+1/PC)
     base_address_is_operand_b     : std_logic;                            -- LDD/STD base = operand B
     is_jump                       : std_logic;
     is_call                       : std_logic;
@@ -151,7 +148,6 @@ package cpu_pkg is
     memory_address_from_sp        => '0',
     stack_pointer_decrement       => '0',
     stack_pointer_increment       => '0',
-    store_link_address            => '0',
     base_address_is_operand_b     => '0',
     is_jump                       => '0',
     is_call                       => '0',
@@ -169,13 +165,11 @@ package cpu_pkg is
   type if_d_t is record
     is_valid              : std_logic;
     is_interrupt_vector   : std_logic;
-    program_counter       : word_t;
   end record;
 
   constant IF_D_NOP : if_d_t := (
     is_valid              => '0',
-    is_interrupt_vector   => '0',
-    program_counter       => WORD_ZERO);
+    is_interrupt_vector   => '0');
 
   type d_x1_t is record
     control               : ctrl_t;
@@ -184,9 +178,7 @@ package cpu_pkg is
     read_addr_1           : raddr_t;
     read_addr_2           : raddr_t;
     write_addr_1          : raddr_t;
-    immediate             : imm16_t;
-    immediate_unsigned    : std_logic;
-    link_address          : word_t;
+    aux                   : word_t;
   end record;
 
   constant D_X1_NOP : d_x1_t := (
@@ -196,26 +188,22 @@ package cpu_pkg is
     read_addr_1           => "000",
     read_addr_2           => "000",
     write_addr_1          => "000",
-    immediate             => IMM16_ZERO,
-    immediate_unsigned    => '0',
-    link_address          => WORD_ZERO);
+    aux                   => WORD_ZERO);
 
   type x1_x2_t is record
     control               : ctrl_t;
     result_1              : word_t;
     operand_b             : word_t;
-    immediate             : imm16_t;
     write_addr_1          : raddr_t;
-    link_address          : word_t;
+    aux                   : word_t;
   end record;
 
   constant X1_X2_NOP : x1_x2_t := (
     control               => CTRL_NOP,
     result_1              => WORD_ZERO,
     operand_b             => WORD_ZERO,
-    immediate             => IMM16_ZERO,
     write_addr_1          => "000",
-    link_address          => WORD_ZERO);
+    aux                   => WORD_ZERO);
 
   type x2_m_t is record
     control               : ctrl_t;
@@ -248,8 +236,8 @@ package cpu_pkg is
 
   -- -------------------------------------------------------------------------
   -- Stage-trimmed compact control records (VHDL-93)
-  --   Total control FFs: 21 (D/X1) + 13 (X1/X2) + 6 (X2/M) + 5 (M/W) = 45 FFs
-  --   (down from 4 x 32 = 128 FFs -> -83 control FFs)
+  --   Total control FFs: 20 (D/X1) + 12 (X1/X2) + 6 (X2/M) + 5 (M/W) = 43 FFs
+  --   (down from 4 x 31 = 124 FFs -> -81 control FFs)
   -- -------------------------------------------------------------------------
   constant ALU_IN     : aluop_t := "1010";
 
@@ -270,7 +258,7 @@ package cpu_pkg is
   constant RET_RET    : std_logic_vector(1 downto 0) := "01";
   constant RET_RTI    : std_logic_vector(1 downto 0) := "10";
 
-  -- D -> X1 : 21 bits
+  -- D -> X1 : 20 bits
   type dx1_ctrl_t is record
     is_real_instruction        : std_logic;
     alu_operation              : aluop_t;
@@ -281,7 +269,6 @@ package cpu_pkg is
     memory_read                : std_logic;
     memory_write               : std_logic;
     sp_op                      : std_logic_vector(1 downto 0);
-    store_link_address         : std_logic;
     jump_condition             : std_logic_vector(1 downto 0);
     flow_op                    : std_logic_vector(2 downto 0);
     write_port_1_enable        : std_logic;
@@ -298,19 +285,17 @@ package cpu_pkg is
     memory_read                => '0',
     memory_write               => '0',
     sp_op                      => SP_OP_NONE,
-    store_link_address         => '0',
     jump_condition             => "00",
     flow_op                    => FLOW_NONE,
     write_port_1_enable        => '0',
     write_out_port             => '0');
 
-  -- X1 -> X2 : 13 bits
+  -- X1 -> X2 : 12 bits
   type x1x2_ctrl_t is record
     is_real_instruction : std_logic;
     memory_read         : std_logic;
     memory_write        : std_logic;
     sp_op               : std_logic_vector(1 downto 0);
-    store_link_address  : std_logic;
     jump_condition      : std_logic_vector(1 downto 0);
     flow_op             : std_logic_vector(2 downto 0);
     write_port_1_enable : std_logic;
@@ -322,7 +307,6 @@ package cpu_pkg is
     memory_read         => '0',
     memory_write        => '0',
     sp_op               => SP_OP_NONE,
-    store_link_address  => '0',
     jump_condition      => "00",
     flow_op             => FLOW_NONE,
     write_port_1_enable => '0',
@@ -404,7 +388,6 @@ package body cpu_pkg is
     else
       r.sp_op := SP_OP_NONE;
     end if;
-    r.store_link_address := c.store_link_address;
     if c.is_conditional_jump = '1' then
       r.jump_condition := c.jump_condition;
     else
@@ -453,7 +436,6 @@ package body cpu_pkg is
     elsif c.memory_write = '1' then
       r.base_address_is_operand_b := '1';
     end if;
-    r.store_link_address := c.store_link_address;
     if c.jump_condition /= "00" then
       r.is_conditional_jump := '1';
       r.jump_condition      := c.jump_condition;
@@ -485,7 +467,6 @@ package body cpu_pkg is
     else
       r.sp_op := SP_OP_NONE;
     end if;
-    r.store_link_address := c.store_link_address;
     if c.is_conditional_jump = '1' then
       r.jump_condition := c.jump_condition;
     else
@@ -522,7 +503,6 @@ package body cpu_pkg is
     elsif c.memory_write = '1' then
       r.base_address_is_operand_b := '1';
     end if;
-    r.store_link_address := c.store_link_address;
     if c.jump_condition /= "00" then
       r.is_conditional_jump := '1';
       r.jump_condition      := c.jump_condition;

@@ -23,6 +23,8 @@ architecture sim of tb_intr_fsm is
     variable c : ctrl_t := CTRL_NOP;
   begin
     c.is_real_instruction := '1';
+    c.alu_operation := ALU_PASSB;
+    c.alu_b_uses_immediate := '1';
     c.is_conditional_jump := '1';
     c.jump_condition := COND_Z;
     return c;
@@ -41,11 +43,12 @@ architecture sim of tb_intr_fsm is
     variable c : ctrl_t := CTRL_NOP;
   begin
     c.is_real_instruction := '1';
+    c.alu_operation := ALU_PASSB;
+    c.alu_b_uses_immediate := '1';
     c.is_hardware_interrupt := '1';
     c.memory_write := '1';
     c.memory_address_from_sp := '1';
     c.stack_pointer_decrement := '1';
-    c.store_link_address := '1';
     return c;
   end function;
   function c_int return ctrl_t is

@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 -- pc_mux.vhd -- next-PC source select.
 -- Priority (highest first):
---   1. W      : RET / RTI load the popped PC in M         (src = "011")
+--   1. M      : RET / RTI load the popped PC in M         (src = "011")
 --   2. X2     : Jcc mispredict, reload saved PC+1         (src = "010")
 --   3. D      : JMP/CALL/Jcc(predicted)/INT/vector        (src = "001")
 --   4. PC+1   : sequential                                (src = "000")

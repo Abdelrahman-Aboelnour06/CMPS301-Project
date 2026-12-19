@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 -- tb_x1_x2.vhd -- directed self-checking testbench for x1_x2.vhd
--- Reset, capture, hold, mispredict flush -> bubble (kills the X1
--- instruction's later effects), flush priority over hold.
+-- Reset, capture, hold, flush -> bubble (clears control only, holds datapath
+-- when en = 0), flush priority over en.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -16,32 +16,12 @@ architecture sim of tb_x1_x2 is
   signal en, flush  : std_logic := '0';
   signal d_in       : x1_x2_t := X1_X2_NOP;
   signal d_out      : x1_x2_t;
-  signal c_st       : ctrl_t;
-  signal c_st_exp   : ctrl_t;
 begin
   clk <= not clk after 5 ns;
 
   dut : entity work.x1_x2
     port map (clk => clk, reset => reset, en => en, flush => flush,
               d_in => d_in, d_out => d_out);
-
-  -- an STD control word
-  process
-    variable c : ctrl_t;
-  begin
-    c := CTRL_NOP;
-    c.is_real_instruction := '1';
-    c.reads_operand_a := '1';
-    c.reads_operand_b := '1';
-    c.memory_write := '1';
-    c.base_address_is_operand_b := '1';
-    c_st <= c;
-    -- D/X1-only bits dropped at X1/X2; base_address_is_operand_b re-derived
-    c.reads_operand_a := '0';
-    c.reads_operand_b := '0';
-    c_st_exp <= c;
-    wait;
-  end process;
 
   stim : process
     variable errs : natural := 0;
@@ -53,31 +33,32 @@ begin
   begin
     en <= '1';
     wait for 1 ns;
-    d_in.control <= c_st; d_in.result_1 <= x"00000001";
-    d_in.operand_b <= x"0000000B"; d_in.aux <= x"00000104";
+    d_in.control <= X2_STD; d_in.result_1 <= x"00000001";
+    d_in.base_b <= x"00B"; d_in.offset <= x"104";
     d_in.write_addr_1 <= "111";
     tick;
-    check(d_out.control = CTRL_NOP, "reset bubble", errs);
+    check_eq(d_out.control, X2_NOP, "reset bubble", errs);
+
     reset <= '0'; tick;
-    check(d_out.control = c_st_exp, "capture ctrl", errs);
+    check_eq(d_out.control, X2_STD, "capture ctrl", errs);
     check_eq(d_out.result_1, x"00000001", "res1", errs);
-    check_eq(d_out.operand_b, x"0000000B", "b", errs);
-    check_eq(d_out.aux, x"00000104", "aux", errs);
+    check_eq(d_out.base_b, x"00B", "base_b", errs);
+    check_eq(d_out.offset, x"104", "offset", errs);
     check_eq(d_out.write_addr_1, "111", "wa1", errs);
 
     en <= '0'; d_in.result_1 <= x"FFFFFFFF"; tick;
     check_eq(d_out.result_1, x"00000001", "hold", errs);
 
     flush <= '1'; tick;
-    check(d_out.control = CTRL_NOP, "flush beats hold", errs);
-    check_sl(d_out.control.memory_write, '0', "flushed store does not write", errs);
+    check_eq(d_out.control, X2_NOP, "flush beats hold", errs);
+    check_eq(d_out.result_1, x"00000001", "flush holds datapath when en=0", errs);
 
     flush <= '0'; en <= '1'; tick;
-    check(d_out.control = c_st_exp, "resume", errs);
+    check_eq(d_out.control, X2_STD, "resume", errs);
     check_eq(d_out.result_1, x"FFFFFFFF", "max res1", errs);
 
     reset <= '1'; tick;
-    check(d_out.control = CTRL_NOP, "reset again", errs);
+    check_eq(d_out.control, X2_NOP, "reset again", errs);
     finish_tb("tb_x1_x2", errs);
     wait;
   end process;

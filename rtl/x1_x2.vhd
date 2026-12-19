@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
--- x1_x2.vhd -- X1/X2 pipeline register.
--- flush (X2 mispredict kills the X1 instruction) loads CTRL_NOP and has
--- priority over en.
+-- x1_x2.vhd -- X1/X2 pipeline register (63 FFs: 4 control + 59 datapath).
+-- reset / flush clear ONLY ctrl_r (has priority over en); datapath FFs update
+-- strictly on en = '1' with no reset or flush gating.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -19,29 +19,34 @@ entity x1_x2 is
 end entity x1_x2;
 
 architecture rtl of x1_x2 is
-  signal ctrl_r : x1x2_ctrl_t := X1X2_CTRL_NOP;
-  signal reg : x1_x2_t := X1_X2_NOP;
+  signal ctrl_r : x2_op_t := X2_NOP;
+  signal res1_r : word_t  := WORD_ZERO;
+  signal base_r : maddr_t := MADDR_ZERO;
+  signal off_r  : maddr_t := MADDR_ZERO;
+  signal wa1_r  : raddr_t := "000";
 begin
   process (clk)
   begin
     if rising_edge(clk) then
-      if reset = '1' then
-        ctrl_r <= X1X2_CTRL_NOP;
-      elsif flush = '1' or en = '1' then
-        reg <= d_in;
-          ctrl_r <= pack_x1x2_ctrl(d_in.control);
-        if flush = '1' then
-          ctrl_r <= X1X2_CTRL_NOP;
-        end if;
+      if reset = '1' or flush = '1' then
+        ctrl_r <= X2_NOP;
+      elsif en = '1' then
+        ctrl_r <= d_in.control;
+      end if;
+
+      if en = '1' then
+        res1_r <= d_in.result_1;
+        base_r <= d_in.base_b;
+        off_r  <= d_in.offset;
+        wa1_r  <= d_in.write_addr_1;
       end if;
     end if;
   end process;
 
-  process (reg, ctrl_r)
-    variable v : x1_x2_t;
-  begin
-    v         := reg;
-    v.control := unpack_x1x2_ctrl(ctrl_r);
-    d_out     <= v;
-  end process;
+  d_out <= (
+    control      => ctrl_r,
+    result_1     => res1_r,
+    base_b       => base_r,
+    offset       => off_r,
+    write_addr_1 => wa1_r);
 end architecture rtl;

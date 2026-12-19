@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
--- x2_m.vhd -- X2/M pipeline register.
--- Note: the X2 stage is never flushed (older than any mispredicting branch);
--- flush exists for completeness and loads CTRL_NOP with priority over en.
+-- x2_m.vhd -- X2/M pipeline register (38 FFs: 3 control + 35 datapath).
+-- reset / flush clear ONLY ctrl_r (has priority over en); datapath FFs update
+-- strictly on en = '1' with no reset or flush gating.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -19,29 +19,28 @@ entity x2_m is
 end entity x2_m;
 
 architecture rtl of x2_m is
-  signal ctrl_r : x2m_ctrl_t := X2M_CTRL_NOP;
-  signal reg : x2_m_t := X2_M_NOP;
+  signal ctrl_r : m_op_t  := M_NOP;
+  signal res1_r : word_t  := WORD_ZERO;
+  signal wa1_r  : raddr_t := "000";
 begin
   process (clk)
   begin
     if rising_edge(clk) then
-      if reset = '1' then
-        ctrl_r <= X2M_CTRL_NOP;
-      elsif flush = '1' or en = '1' then
-        reg <= d_in;
-          ctrl_r <= pack_x2m_ctrl(d_in.control);
-        if flush = '1' then
-          ctrl_r <= X2M_CTRL_NOP;
-        end if;
+      if reset = '1' or flush = '1' then
+        ctrl_r <= M_NOP;
+      elsif en = '1' then
+        ctrl_r <= d_in.control;
+      end if;
+
+      if en = '1' then
+        res1_r <= d_in.result_1;
+        wa1_r  <= d_in.write_addr_1;
       end if;
     end if;
   end process;
 
-  process (reg, ctrl_r)
-    variable v : x2_m_t;
-  begin
-    v         := reg;
-    v.control := unpack_x2m_ctrl(ctrl_r);
-    d_out     <= v;
-  end process;
+  d_out <= (
+    control      => ctrl_r,
+    result_1     => res1_r,
+    write_addr_1 => wa1_r);
 end architecture rtl;

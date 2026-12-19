@@ -16,36 +16,12 @@ architecture sim of tb_m_w is
   signal en, flush  : std_logic := '0';
   signal d_in       : m_w_t := M_W_NOP;
   signal d_out      : m_w_t;
-  signal c_swap     : ctrl_t;
-  signal c_swap_exp : ctrl_t;
 begin
   clk <= not clk after 5 ns;
 
   dut : entity work.m_w
     port map (clk => clk, reset => reset, en => en, flush => flush,
               d_in => d_in, d_out => d_out);
-
-  -- a SWAP control word (both write ports)
-  process
-    variable c : ctrl_t;
-  begin
-    c := CTRL_NOP;
-    c.is_real_instruction := '1';
-    c.reads_operand_a := '1';
-    c.reads_operand_b := '1';
-    c.read_port_1_uses_rdst := '1';
-    c.read_port_2_uses_rsrc1 := '1';
-    c.write_port_1_enable := '1';
-    c.write_port_1_enable := '1';
-    c.write_port_1_enable := '1';
-    c_swap <= c;
-    -- D/X1/X2/M-only bits dropped at M/W
-    c := CTRL_NOP;
-    c.is_real_instruction := '1';
-    c.write_port_1_enable := '1';
-    c_swap_exp <= c;
-    wait;
-  end process;
 
   stim : process
     variable errs : natural := 0;
@@ -57,28 +33,30 @@ begin
   begin
     en <= '1';
     wait for 1 ns;
-    d_in.control <= c_swap; d_in.result_1 <= x"80000000";
+    d_in.control <= W_REG; d_in.result_1 <= x"80000000";
     d_in.write_addr_1 <= "000";
     tick;
-    check(d_out.control = CTRL_NOP, "reset bubble", errs);
+    check_eq(d_out.control, W_NOP, "reset bubble", errs);
+
     reset <= '0'; tick;
-    check(d_out.control = c_swap_exp, "capture ctrl", errs);
+    check_eq(d_out.control, W_REG, "capture ctrl", errs);
     check_eq(d_out.result_1, x"80000000", "res1 min", errs);
     check_eq(d_out.write_addr_1, "000", "wa1 R0", errs);
 
-    en <= '0'; d_in.result_1 <= x"00000000"; d_in.control <= CTRL_NOP; tick;
-    check(d_out.control = c_swap_exp, "hold ctrl", errs);
+    en <= '0'; d_in.result_1 <= x"00000000"; d_in.control <= W_NOP; tick;
+    check_eq(d_out.control, W_REG, "hold ctrl", errs);
     check_eq(d_out.result_1, x"80000000", "hold res1", errs);
 
     flush <= '1'; tick;
-    check(d_out.control = CTRL_NOP, "flush beats hold", errs);
+    check_eq(d_out.control, W_NOP, "flush beats hold", errs);
+    check_eq(d_out.result_1, x"80000000", "flush holds datapath when en=0", errs);
 
-    flush <= '0'; en <= '1'; d_in.control <= c_swap; tick;
-    check(d_out.control = c_swap_exp, "resume", errs);
+    flush <= '0'; en <= '1'; d_in.control <= W_REG; tick;
+    check_eq(d_out.control, W_REG, "resume", errs);
     check_eq(d_out.result_1, x"00000000", "zero res1", errs);
 
     reset <= '1'; tick;
-    check(d_out.control = CTRL_NOP, "reset again", errs);
+    check_eq(d_out.control, W_NOP, "reset again", errs);
     finish_tb("tb_m_w", errs);
     wait;
   end process;

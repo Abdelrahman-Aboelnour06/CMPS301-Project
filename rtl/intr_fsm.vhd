@@ -1,8 +1,7 @@
 -------------------------------------------------------------------------------
--- Latch IRQ edges, drain the pipeline, then issue the interrupt micro-op.
--- One request can wait while an ISR runs. RTI releases it for service.
+-- intr_fsm.vhd -- Latch IRQ edges, drain the pipeline, then issue the
+-- interrupt micro-op. One request can wait while an ISR runs; RTI releases it.
 -------------------------------------------------------------------------------
-
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;
@@ -14,10 +13,10 @@ entity intr_fsm is
     intr_in      : in  std_logic;
     front_busy   : in  std_logic;   -- valid D word or a vector being fetched
     halted       : in  std_logic;
-    x1_ctrl      : in  ctrl_t;
-    x2_ctrl      : in  ctrl_t;
-    m_ctrl       : in  ctrl_t;
-    w_ctrl       : in  ctrl_t;
+    x1_op        : in  x2_op_t;
+    x2_op        : in  x2_op_t;
+    m_op         : in  m_op_t;
+    w_op         : in  w_op_t;
     boot_busy    : in  std_logic;
     inject       : out std_logic;
     calm         : out std_logic;
@@ -31,14 +30,15 @@ architecture rtl of intr_fsm is
   signal prev_r    : std_logic := '1';
   signal pending_r : std_logic := '0';
   signal in_isr_r  : std_logic := '0';
+  signal pipe_busy : std_logic;
   signal calm_i    : std_logic;
   signal inject_i  : std_logic;
   signal drain_i   : std_logic;
 begin
 
-  calm_i <= not (front_busy or x1_ctrl.is_real_instruction or
-                 x2_ctrl.is_real_instruction or m_ctrl.is_real_instruction or
-                 w_ctrl.is_real_instruction or boot_busy or halted);
+  pipe_busy <= '1' when (x1_op /= X2_NOP or x2_op /= X2_NOP or
+                         m_op  /= M_NOP  or w_op  /= W_NOP) else '0';
+  calm_i    <= not (front_busy or pipe_busy or boot_busy or halted);
 
   drain_i  <= pending_r and not (in_isr_r or boot_busy or halted);
   inject_i <= drain_i and calm_i;
@@ -62,9 +62,9 @@ begin
           pending_r <= '0';
         end if;
 
-        if x2_ctrl.is_hardware_interrupt = '1' or x2_ctrl.is_software_interrupt = '1' then
+        if x2_op = X2_ISR then
           in_isr_r <= '1';
-        elsif w_ctrl.is_return_from_interrupt = '1' then
+        elsif w_op = W_RTI then
           in_isr_r <= '0';
         end if;
       end if;

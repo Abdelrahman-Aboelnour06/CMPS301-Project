@@ -1,8 +1,8 @@
 -------------------------------------------------------------------------------
 -- cpu_pkg.vhd
--- Global parameters, types, opcodes, ALU operation codes and the decoded
--- control record shared by every RTL module of the CMPS 301 six-stage
--- pipelined processor.
+-- Global parameters, types, opcodes, ALU operation codes, merged control
+-- encodings, and stage-minimized pipeline register records for the CMPS 301
+-- six-stage pipelined processor.
 -- Language: VHDL-93 (also compiles as VHDL-2008).
 -------------------------------------------------------------------------------
 library ieee;
@@ -22,22 +22,23 @@ package cpu_pkg is
   constant ALUOP      : natural := 4;     -- ALU operation select width
   constant PIPESTAGES : natural := 6;     -- F, D, X1, X2, M, W
 
-  subtype word_t  is std_logic_vector(WIDTH-1 downto 0);
-  subtype raddr_t is std_logic_vector(REGADDR-1 downto 0);
-  subtype maddr_t is std_logic_vector(MEMINDEX-1 downto 0);
-  subtype aluop_t is std_logic_vector(ALUOP-1 downto 0);
+  subtype word_t   is std_logic_vector(WIDTH-1 downto 0);
+  subtype raddr_t  is std_logic_vector(REGADDR-1 downto 0);
+  subtype maddr_t  is std_logic_vector(MEMINDEX-1 downto 0);
+  subtype aluop_t  is std_logic_vector(ALUOP-1 downto 0);
   subtype opcode_t is std_logic_vector(5 downto 0);
 
-  type reg_array_t is array (0 to NREGS-1) of word_t;
+  type reg_array_t  is array (0 to NREGS-1) of word_t;
   type rename_map_t is array (0 to 7) of raddr_t;
   constant RENAME_MAP_RESET : rename_map_t := (
     "000", "001", "010", "011", "100", "101", "110", "111"
   );
-  type mem_t       is array (0 to MEMDEPTH-1) of word_t;
+  type mem_t is array (0 to MEMDEPTH-1) of word_t;
 
   constant WORD_ZERO  : word_t  := (others => '0');
-  constant MEM_ZERO  : mem_t  := (others => (others => '0'));
-  constant SP_RESET  : word_t := x"00000FFF";   -- 4095
+  constant MADDR_ZERO : maddr_t := (others => '0');
+  constant MEM_ZERO   : mem_t   := (others => (others => '0'));
+  constant SP_RESET   : word_t  := x"00000FFF";   -- 4095
 
   -- -------------------------------------------------------------------------
   -- Opcodes (instruction bits [31:26])
@@ -74,23 +75,26 @@ package cpu_pkg is
 
   -- -------------------------------------------------------------------------
   -- ALU operation codes
+  -- Codes "0001".."0111" are the exact operations that update Z and N flags
+  -- (zn_we = not op(3) and (op(2) or op(1) or op(0))); C updates via alu_cv.
   -- -------------------------------------------------------------------------
-  constant ALU_PASSA : aluop_t := "0000";  -- y = a
+  constant ALU_PASSA : aluop_t := "0000";  -- y = a              (zn=0, c=0)
   constant ALU_NOT   : aluop_t := "0001";  -- y = not a          (= OP_NOT[3:0])
   constant ALU_INC   : aluop_t := "0010";  -- y = a + 1          (= OP_INC[3:0])
   constant ALU_SUB   : aluop_t := "0011";  -- y = a - b          (= OP_SUB[3:0])
   constant ALU_AND   : aluop_t := "0100";  -- y = a and b        (= OP_AND[3:0])
-  constant ALU_IN    : aluop_t := "0101";  -- y = in_port        (= OP_IN[3:0])
+  constant ALU_ADD   : aluop_t := "0101";  -- y = a + b
   constant ALU_SHR   : aluop_t := "0110";  -- y = a >> shamt     (= OP_SHR[3:0])
   constant ALU_SHL   : aluop_t := "0111";  -- y = a << shamt     (= OP_SHL[3:0])
-  constant ALU_PASSB : aluop_t := "1000";  -- y = b
-  constant ALU_SETC  : aluop_t := "1001";  -- y = a, c = 1
-  constant ALU_ADD   : aluop_t := "1010";  -- y = a + b
+  constant ALU_PASSB : aluop_t := "1000";  -- y = b              (zn=0, c=0)
+  constant ALU_SETC  : aluop_t := "1001";  -- y = a, c = 1       (zn=0, c=1)
+  constant ALU_IN    : aluop_t := "1010";  -- y = in_port        (zn=0, c=0)
 
-  -- Jcc condition codes (= opcode bits [1:0])
-  constant COND_Z : std_logic_vector(1 downto 0) := "01";
-  constant COND_N : std_logic_vector(1 downto 0) := "10";
-  constant COND_C : std_logic_vector(1 downto 0) := "11";
+  -- Jcc condition codes (= opcode bits [1:0]; "00" = not a conditional jump)
+  constant COND_NONE : std_logic_vector(1 downto 0) := "00";
+  constant COND_Z    : std_logic_vector(1 downto 0) := "01";
+  constant COND_N    : std_logic_vector(1 downto 0) := "10";
+  constant COND_C    : std_logic_vector(1 downto 0) := "11";
 
   -- CCR bit positions
   constant CCR_Z : natural := 0;
@@ -98,256 +102,191 @@ package cpu_pkg is
   constant CCR_C : natural := 2;
 
   -- -------------------------------------------------------------------------
-  -- Decoded control record. Every pipeline register carries one of these.
-  -- A bubble is CTRL_NOP (all zeros).
+  -- Mutually exclusive D-stage control field encodings
   -- -------------------------------------------------------------------------
+  -- Memory / stack operation (replaces 6 separate signals)
+  subtype mem_op_t is std_logic_vector(2 downto 0);
+  constant MEM_NONE : mem_op_t := "000";
+  constant MEM_LDD  : mem_op_t := "001";   -- EA read (base = A)
+  constant MEM_POP  : mem_op_t := "010";   -- SP++ read
+  constant MEM_STD  : mem_op_t := "100";   -- EA write (base = B)
+  constant MEM_PUSH : mem_op_t := "101";   -- SP write, SP--
+
+  -- Write-back destination (replaces write_port_1_enable + write_out_port)
+  subtype wb_op_t is std_logic_vector(1 downto 0);
+  constant WB_NONE : wb_op_t := "00";
+  constant WB_REG  : wb_op_t := "01";
+  constant WB_OUT  : wb_op_t := "10";
+
+  -- Control-flow / system action (replaces 8 separate jump/int/ret/halt/cond fields)
+  -- Codes "0001".."0111" (flow_op(3)='0' and flow_op/=FLOW_NONE) all redirect in D.
+  subtype flow_op_t is std_logic_vector(3 downto 0);
+  constant FLOW_NONE : flow_op_t := "0000";
+  constant FLOW_JZ   : flow_op_t := "0001";  -- low 2 bits = COND_Z ("01")
+  constant FLOW_JN   : flow_op_t := "0010";  -- low 2 bits = COND_N ("10")
+  constant FLOW_JC   : flow_op_t := "0011";  -- low 2 bits = COND_C ("11")
+  constant FLOW_JMP  : flow_op_t := "0100";
+  constant FLOW_CALL : flow_op_t := "0101";
+  constant FLOW_INT  : flow_op_t := "0110";
+  constant FLOW_HW   : flow_op_t := "0111";
+  constant FLOW_RET  : flow_op_t := "1000";
+  constant FLOW_RTI  : flow_op_t := "1001";
+  constant FLOW_HLT  : flow_op_t := "1010";
+
+  -- Decoded D-stage control record (8 orthogonal fields, 17 bits)
   type ctrl_t is record
-    is_real_instruction           : std_logic;                            -- a real instruction / micro-op
-    alu_operation                 : aluop_t;
-    alu_b_uses_immediate          : std_logic;                            -- ALU B input = sign-ext imm
-    reads_operand_a               : std_logic;                            -- reads register via port 1
-    reads_operand_b               : std_logic;                            -- reads register via port 2
-    read_port_1_uses_rdst         : std_logic;                            -- port-1 address = Rdst
-    read_port_2_uses_rsrc1        : std_logic;                            -- port-2 address = Rsrc1
-    write_port_1_enable           : std_logic;                            -- RF write port 1
-    update_zero_negative_flags    : std_logic;                            -- update Z and N
-    update_carry_flag             : std_logic;                            -- update C
-    write_out_port                : std_logic;                            -- OUT.PORT <- result in W
-    memory_read                   : std_logic;                            -- RAM port-B read
-    memory_write                  : std_logic;                            -- RAM port-B write
-    memory_address_from_sp        : std_logic;                            -- RAM address from SP unit
-    stack_pointer_decrement       : std_logic;                            -- push: SP <- SP-1, addr=SP-1
-    stack_pointer_increment       : std_logic;                            -- pop : addr=SP, SP <- SP+1
-    base_address_is_operand_b     : std_logic;                            -- LDD/STD base = operand B
-    is_jump                       : std_logic;
-    is_call                       : std_logic;
-    is_conditional_jump           : std_logic;
-    is_software_interrupt         : std_logic;                            -- software INT
-    is_hardware_interrupt         : std_logic;                            -- injected hardware-IRQ micro-op
-    is_return                     : std_logic;
-    is_return_from_interrupt      : std_logic;
-    is_halt                       : std_logic;
-    jump_condition                : std_logic_vector(1 downto 0);         -- Jcc condition
+    is_real_instruction   : std_logic;
+    alu_operation         : aluop_t;
+    reads_operand_a       : std_logic;
+    reads_operand_b       : std_logic;
+    read_port_1_uses_rdst : std_logic;
+    mem_op                : mem_op_t;
+    wb_op                 : wb_op_t;
+    flow_op               : flow_op_t;
   end record;
 
   constant CTRL_NOP : ctrl_t := (
-    is_real_instruction           => '0',
-    alu_operation                 => ALU_PASSA,
-    alu_b_uses_immediate          => '0',
-    reads_operand_a               => '0',
-    reads_operand_b               => '0',
-    read_port_1_uses_rdst         => '0',
-    read_port_2_uses_rsrc1        => '0',
-    write_port_1_enable           => '0',
-    update_zero_negative_flags    => '0',
-    update_carry_flag             => '0',
-    write_out_port                => '0',
-    memory_read                   => '0',
-    memory_write                  => '0',
-    memory_address_from_sp        => '0',
-    stack_pointer_decrement       => '0',
-    stack_pointer_increment       => '0',
-    base_address_is_operand_b     => '0',
-    is_jump                       => '0',
-    is_call                       => '0',
-    is_conditional_jump           => '0',
-    is_software_interrupt         => '0',
-    is_hardware_interrupt         => '0',
-    is_return                     => '0',
-    is_return_from_interrupt      => '0',
-    is_halt                       => '0',
-    jump_condition                => "00");
+    is_real_instruction   => '0',
+    alu_operation         => ALU_PASSA,
+    reads_operand_a       => '0',
+    reads_operand_b       => '0',
+    read_port_1_uses_rdst => '0',
+    mem_op                => MEM_NONE,
+    wb_op                 => WB_NONE,
+    flow_op               => FLOW_NONE);
 
   -- -------------------------------------------------------------------------
-  -- Inter-stage pipeline register bundles
+  -- Stage-minimized pipeline control encodings
+  --   Control FFs: 10 (D/X1) + 4 (X1/X2) + 3 (X2/M) + 3 (M/W) = 20 FFs total
+  -- -------------------------------------------------------------------------
+  -- X2..W behavior code (14 states in 4 bits; carried in D/X1 and X1/X2)
+  subtype x2_op_t is std_logic_vector(3 downto 0);
+  constant X2_NOP    : x2_op_t := "0000";  -- bubble (is_real = 0)
+  constant X2_REAL   : x2_op_t := "0001";  -- real instruction, no X2/M/W effect
+  constant X2_WB_ALU : x2_op_t := "0010";  -- write result_1 to regfile in W
+  constant X2_LDD    : x2_op_t := "0011";  -- EA read -> write q_b to regfile in W
+  constant X2_OUT    : x2_op_t := "0100";  -- write result_1 to OUT.PORT in W
+  constant X2_RET    : x2_op_t := "0101";  -- SP++ read -> load PC in M
+  constant X2_POP    : x2_op_t := "0110";  -- SP++ read -> write q_b to regfile in W
+  constant X2_RTI    : x2_op_t := "0111";  -- SP++ read -> load PC in M, restore CCR/ISR in W
+  constant X2_STD    : x2_op_t := "1000";  -- EA write (base_b)
+  constant X2_PUSH   : x2_op_t := "1001";  -- SP write, SP-- (PUSH, CALL)
+  constant X2_ISR    : x2_op_t := "1010";  -- SP write, SP--, save CCR, set in_isr (INT, HW_IRQ)
+  constant X2_JZ     : x2_op_t := "1101";  -- JZ resolution (low 2 bits = COND_Z)
+  constant X2_JN     : x2_op_t := "1110";  -- JN resolution (low 2 bits = COND_N)
+  constant X2_JC     : x2_op_t := "1111";  -- JC resolution (low 2 bits = COND_C)
+
+  -- M..W behavior code (7 states in 3 bits; registered in X2/M)
+  subtype m_op_t is std_logic_vector(2 downto 0);
+  constant M_NOP     : m_op_t := "000";    -- bubble
+  constant M_REAL    : m_op_t := "001";    -- real, no M/W effect
+  constant M_WB_ALU  : m_op_t := "010";    -- forward result_1, write regfile in W
+  constant M_WB_LOAD : m_op_t := "011";    -- select/forward q_b, write regfile in W
+  constant M_OUT     : m_op_t := "100";    -- write OUT.PORT in W
+  constant M_RET     : m_op_t := "101";    -- load PC <- q_b in M
+  constant M_RTI     : m_op_t := "111";    -- load PC <- q_b in M, restore CCR/ISR in W
+
+  -- W behavior code (5 states in 3 bits; registered in M/W)
+  subtype w_op_t is std_logic_vector(2 downto 0);
+  constant W_NOP     : w_op_t := "000";    -- bubble
+  constant W_REAL    : w_op_t := "001";    -- real, no W effect
+  constant W_REG     : w_op_t := "010";    -- write regfile
+  constant W_OUT     : w_op_t := "100";    -- write OUT.PORT
+  constant W_RTI     : w_op_t := "111";    -- restore CCR & clear in_isr
+
+  -- D -> X1 compact control record (10 bits)
+  type dx1_ctrl_t is record
+    alu_operation   : aluop_t;
+    reads_operand_a : std_logic;
+    reads_operand_b : std_logic;
+    x2_op           : x2_op_t;
+  end record;
+
+  constant DX1_CTRL_NOP : dx1_ctrl_t := (
+    alu_operation   => ALU_PASSA,
+    reads_operand_a => '0',
+    reads_operand_b => '0',
+    x2_op           => X2_NOP);
+
+  -- -------------------------------------------------------------------------
+  -- Minimized inter-stage pipeline register bundles
+  --   Total pipeline FFs: 2 (IF/D) + 95 (D/X1) + 63 (X1/X2) + 38 (X2/M) + 38 (M/W) = 236 FFs
   -- -------------------------------------------------------------------------
   type if_d_t is record
-    is_valid              : std_logic;
-    is_interrupt_vector   : std_logic;
+    is_valid            : std_logic;
+    is_interrupt_vector : std_logic;
   end record;
 
   constant IF_D_NOP : if_d_t := (
-    is_valid              => '0',
-    is_interrupt_vector   => '0');
+    is_valid            => '0',
+    is_interrupt_vector => '0');
 
   type d_x1_t is record
-    control               : ctrl_t;
-    operand_a             : word_t;
-    operand_b             : word_t;
-    read_addr_1           : raddr_t;
-    read_addr_2           : raddr_t;
-    write_addr_1          : raddr_t;
-    aux                   : word_t;
+    control      : dx1_ctrl_t;
+    operand_a    : word_t;
+    operand_b    : word_t;
+    read_addr_1  : raddr_t;
+    read_addr_2  : raddr_t;
+    write_addr_1 : raddr_t;
+    offset       : maddr_t;
   end record;
 
   constant D_X1_NOP : d_x1_t := (
-    control               => CTRL_NOP,
-    operand_a             => WORD_ZERO,
-    operand_b             => WORD_ZERO,
-    read_addr_1           => "000",
-    read_addr_2           => "000",
-    write_addr_1          => "000",
-    aux                   => WORD_ZERO);
+    control      => DX1_CTRL_NOP,
+    operand_a    => WORD_ZERO,
+    operand_b    => WORD_ZERO,
+    read_addr_1  => "000",
+    read_addr_2  => "000",
+    write_addr_1 => "000",
+    offset       => MADDR_ZERO);
 
+  -- STD base and LDD/STD offset only index 4K-word RAM (-40 FFs).
   type x1_x2_t is record
-    control               : ctrl_t;
-    result_1              : word_t;
-    operand_b             : word_t;
-    write_addr_1          : raddr_t;
-    aux                   : word_t;
+    control      : x2_op_t;
+    result_1     : word_t;
+    base_b       : maddr_t;
+    offset       : maddr_t;
+    write_addr_1 : raddr_t;
   end record;
 
   constant X1_X2_NOP : x1_x2_t := (
-    control               => CTRL_NOP,
-    result_1              => WORD_ZERO,
-    operand_b             => WORD_ZERO,
-    write_addr_1          => "000",
-    aux                   => WORD_ZERO);
+    control      => X2_NOP,
+    result_1     => WORD_ZERO,
+    base_b       => MADDR_ZERO,
+    offset       => MADDR_ZERO,
+    write_addr_1 => "000");
 
   type x2_m_t is record
-    control               : ctrl_t;
-    result_1              : word_t;
-    write_addr_1          : raddr_t;
+    control      : m_op_t;
+    result_1     : word_t;
+    write_addr_1 : raddr_t;
   end record;
 
   constant X2_M_NOP : x2_m_t := (
-    control               => CTRL_NOP,
-    result_1              => WORD_ZERO,
-    write_addr_1          => "000");
+    control      => M_NOP,
+    result_1     => WORD_ZERO,
+    write_addr_1 => "000");
 
   type m_w_t is record
-    control               : ctrl_t;
-    result_1              : word_t;
-    write_addr_1          : raddr_t;
+    control      : w_op_t;
+    result_1     : word_t;
+    write_addr_1 : raddr_t;
   end record;
 
   constant M_W_NOP : m_w_t := (
-    control               => CTRL_NOP,
-    result_1              => WORD_ZERO,
-    write_addr_1          => "000");
+    control      => W_NOP,
+    result_1     => WORD_ZERO,
+    write_addr_1 => "000");
 
   -- -------------------------------------------------------------------------
   -- Helpers
   -- -------------------------------------------------------------------------
   function sext16(v : std_logic_vector(15 downto 0)) return word_t;
   function zext16(v : std_logic_vector(15 downto 0)) return word_t;
-
-
-  -- -------------------------------------------------------------------------
-  -- Stage-trimmed compact control records (VHDL-93)
-  --   Total control FFs: 20 (D/X1) + 12 (X1/X2) + 6 (X2/M) + 5 (M/W) = 43 FFs
-  --   (down from 4 x 31 = 124 FFs -> -81 control FFs)
-  -- -------------------------------------------------------------------------
-
-  -- Stack pointer operation encoding
-  constant SP_OP_NONE : std_logic_vector(1 downto 0) := "00";
-  constant SP_OP_PUSH : std_logic_vector(1 downto 0) := "01";
-  constant SP_OP_POP  : std_logic_vector(1 downto 0) := "10";
-
-  -- Flow / interrupt encoding (D..X2)
-  constant FLOW_NONE  : std_logic_vector(2 downto 0) := "000";
-  constant FLOW_RET   : std_logic_vector(2 downto 0) := "001";
-  constant FLOW_RTI   : std_logic_vector(2 downto 0) := "010";
-  constant FLOW_INT   : std_logic_vector(2 downto 0) := "011";
-  constant FLOW_HW    : std_logic_vector(2 downto 0) := "100";
-
-  -- Return encoding (X2..W)
-  constant RET_NONE   : std_logic_vector(1 downto 0) := "00";
-  constant RET_RET    : std_logic_vector(1 downto 0) := "01";
-  constant RET_RTI    : std_logic_vector(1 downto 0) := "10";
-
-  -- D -> X1 : 20 bits
-  type dx1_ctrl_t is record
-    is_real_instruction        : std_logic;
-    alu_operation              : aluop_t;
-    reads_operand_a            : std_logic;
-    reads_operand_b            : std_logic;
-    update_zero_negative_flags : std_logic;
-    update_carry_flag          : std_logic;
-    memory_read                : std_logic;
-    memory_write               : std_logic;
-    sp_op                      : std_logic_vector(1 downto 0);
-    jump_condition             : std_logic_vector(1 downto 0);
-    flow_op                    : std_logic_vector(2 downto 0);
-    write_port_1_enable        : std_logic;
-    write_out_port             : std_logic;
-  end record;
-
-  constant DX1_CTRL_NOP : dx1_ctrl_t := (
-    is_real_instruction        => '0',
-    alu_operation              => ALU_PASSA,
-    reads_operand_a            => '0',
-    reads_operand_b            => '0',
-    update_zero_negative_flags => '0',
-    update_carry_flag          => '0',
-    memory_read                => '0',
-    memory_write               => '0',
-    sp_op                      => SP_OP_NONE,
-    jump_condition             => "00",
-    flow_op                    => FLOW_NONE,
-    write_port_1_enable        => '0',
-    write_out_port             => '0');
-
-  -- X1 -> X2 : 12 bits
-  type x1x2_ctrl_t is record
-    is_real_instruction : std_logic;
-    memory_read         : std_logic;
-    memory_write        : std_logic;
-    sp_op               : std_logic_vector(1 downto 0);
-    jump_condition      : std_logic_vector(1 downto 0);
-    flow_op             : std_logic_vector(2 downto 0);
-    write_port_1_enable : std_logic;
-    write_out_port      : std_logic;
-  end record;
-
-  constant X1X2_CTRL_NOP : x1x2_ctrl_t := (
-    is_real_instruction => '0',
-    memory_read         => '0',
-    memory_write        => '0',
-    sp_op               => SP_OP_NONE,
-    jump_condition      => "00",
-    flow_op             => FLOW_NONE,
-    write_port_1_enable => '0',
-    write_out_port      => '0');
-
-  -- X2 -> M : 6 bits
-  type x2m_ctrl_t is record
-    is_real_instruction : std_logic;
-    memory_read         : std_logic;
-    ret_op              : std_logic_vector(1 downto 0);
-    write_port_1_enable : std_logic;
-    write_out_port      : std_logic;
-  end record;
-
-  constant X2M_CTRL_NOP : x2m_ctrl_t := (
-    is_real_instruction => '0',
-    memory_read         => '0',
-    ret_op              => RET_NONE,
-    write_port_1_enable => '0',
-    write_out_port      => '0');
-
-  -- M -> W : 5 bits
-  type mw_ctrl_t is record
-    is_real_instruction : std_logic;
-    ret_op              : std_logic_vector(1 downto 0);
-    write_port_1_enable : std_logic;
-    write_out_port      : std_logic;
-  end record;
-
-  constant MW_CTRL_NOP : mw_ctrl_t := (
-    is_real_instruction => '0',
-    ret_op              => RET_NONE,
-    write_port_1_enable => '0',
-    write_out_port      => '0');
-
-  function pack_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t;
-  function unpack_dx1_ctrl(c : dx1_ctrl_t) return ctrl_t;
-  function pack_x1x2_ctrl(c : ctrl_t) return x1x2_ctrl_t;
-  function unpack_x1x2_ctrl(c : x1x2_ctrl_t) return ctrl_t;
-  function pack_x2m_ctrl(c : ctrl_t) return x2m_ctrl_t;
-  function unpack_x2m_ctrl(c : x2m_ctrl_t) return ctrl_t;
-  function pack_mw_ctrl(c : ctrl_t) return mw_ctrl_t;
-  function unpack_mw_ctrl(c : mw_ctrl_t) return ctrl_t;
+  function alu_updates_zn(op : aluop_t) return std_logic;
+  function to_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t;
+  function to_m_op(op : x2_op_t) return m_op_t;
+  function to_w_op(op : m_op_t) return w_op_t;
 
 end package cpu_pkg;
 
@@ -363,215 +302,73 @@ package body cpu_pkg is
     return std_logic_vector(resize(unsigned(v), WIDTH));
   end function;
 
+  function alu_updates_zn(op : aluop_t) return std_logic is
+  begin
+    return (not op(3)) and (op(2) or op(1) or op(0));
+  end function;
 
-  function pack_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t is
+  function to_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t is
     variable r : dx1_ctrl_t := DX1_CTRL_NOP;
   begin
-    r.is_real_instruction := c.is_real_instruction;
-    r.alu_operation              := c.alu_operation;
-    r.reads_operand_a            := c.reads_operand_a;
-    r.reads_operand_b            := c.reads_operand_b;
-    r.update_zero_negative_flags := c.update_zero_negative_flags;
-    r.update_carry_flag          := c.update_carry_flag;
-    r.memory_read                := c.memory_read;
-    r.memory_write               := c.memory_write;
-    if c.stack_pointer_decrement = '1' then
-      r.sp_op := SP_OP_PUSH;
-    elsif c.stack_pointer_increment = '1' then
-      r.sp_op := SP_OP_POP;
-    else
-      r.sp_op := SP_OP_NONE;
+    if c.is_real_instruction = '0' then
+      return DX1_CTRL_NOP;
     end if;
-    if c.is_conditional_jump = '1' then
-      r.jump_condition := c.jump_condition;
-    else
-      r.jump_condition := "00";
-    end if;
-    if c.is_return = '1' then
-      r.flow_op := FLOW_RET;
-    elsif c.is_return_from_interrupt = '1' then
-      r.flow_op := FLOW_RTI;
-    elsif c.is_software_interrupt = '1' then
-      r.flow_op := FLOW_INT;
-    elsif c.is_hardware_interrupt = '1' then
-      r.flow_op := FLOW_HW;
-    else
-      r.flow_op := FLOW_NONE;
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
-    return r;
-  end function;
+    r.alu_operation   := c.alu_operation;
+    r.reads_operand_a := c.reads_operand_a;
+    r.reads_operand_b := c.reads_operand_b;
 
-  function unpack_dx1_ctrl(c : dx1_ctrl_t) return ctrl_t is
-    variable r : ctrl_t := CTRL_NOP;
-  begin
-    r.is_real_instruction        := c.is_real_instruction;
-    r.alu_operation              := c.alu_operation;
-    if c.alu_operation = ALU_PASSB or
-       (c.alu_operation = ALU_ADD and c.reads_operand_b = '0') then
-      r.alu_b_uses_immediate := '1';
-    end if;
-    r.reads_operand_a            := c.reads_operand_a;
-    r.reads_operand_b            := c.reads_operand_b;
-    r.update_zero_negative_flags := c.update_zero_negative_flags;
-    r.update_carry_flag          := c.update_carry_flag;
-    r.memory_read                := c.memory_read;
-    r.memory_write               := c.memory_write;
-    if c.sp_op = SP_OP_PUSH then
-      r.memory_address_from_sp  := '1';
-      r.stack_pointer_decrement := '1';
-    elsif c.sp_op = SP_OP_POP then
-      r.memory_address_from_sp  := '1';
-      r.stack_pointer_increment := '1';
-    elsif c.memory_write = '1' then
-      r.base_address_is_operand_b := '1';
-    end if;
-    if c.jump_condition /= "00" then
-      r.is_conditional_jump := '1';
-      r.jump_condition      := c.jump_condition;
-    end if;
-    if c.flow_op = FLOW_RET then
-      r.is_return := '1';
+    if c.flow_op = FLOW_JZ then
+      r.x2_op := X2_JZ;
+    elsif c.flow_op = FLOW_JN then
+      r.x2_op := X2_JN;
+    elsif c.flow_op = FLOW_JC then
+      r.x2_op := X2_JC;
+    elsif c.flow_op = FLOW_INT or c.flow_op = FLOW_HW then
+      r.x2_op := X2_ISR;
+    elsif c.flow_op = FLOW_RET then
+      r.x2_op := X2_RET;
     elsif c.flow_op = FLOW_RTI then
-      r.is_return_from_interrupt := '1';
-    elsif c.flow_op = FLOW_INT then
-      r.is_software_interrupt := '1';
-    elsif c.flow_op = FLOW_HW then
-      r.is_hardware_interrupt := '1';
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
-    return r;
-  end function;
-
-  function pack_x1x2_ctrl(c : ctrl_t) return x1x2_ctrl_t is
-    variable r : x1x2_ctrl_t := X1X2_CTRL_NOP;
-  begin
-    r.is_real_instruction := c.is_real_instruction;
-    r.memory_read         := c.memory_read;
-    r.memory_write := c.memory_write;
-    if c.stack_pointer_decrement = '1' then
-      r.sp_op := SP_OP_PUSH;
-    elsif c.stack_pointer_increment = '1' then
-      r.sp_op := SP_OP_POP;
+      r.x2_op := X2_RTI;
+    elsif c.mem_op = MEM_PUSH then
+      r.x2_op := X2_PUSH;
+    elsif c.mem_op = MEM_STD then
+      r.x2_op := X2_STD;
+    elsif c.mem_op = MEM_POP then
+      r.x2_op := X2_POP;
+    elsif c.mem_op = MEM_LDD then
+      r.x2_op := X2_LDD;
+    elsif c.wb_op = WB_OUT then
+      r.x2_op := X2_OUT;
+    elsif c.wb_op = WB_REG then
+      r.x2_op := X2_WB_ALU;
     else
-      r.sp_op := SP_OP_NONE;
+      r.x2_op := X2_REAL;
     end if;
-    if c.is_conditional_jump = '1' then
-      r.jump_condition := c.jump_condition;
-    else
-      r.jump_condition := "00";
-    end if;
-    if c.is_return = '1' then
-      r.flow_op := FLOW_RET;
-    elsif c.is_return_from_interrupt = '1' then
-      r.flow_op := FLOW_RTI;
-    elsif c.is_software_interrupt = '1' then
-      r.flow_op := FLOW_INT;
-    elsif c.is_hardware_interrupt = '1' then
-      r.flow_op := FLOW_HW;
-    else
-      r.flow_op := FLOW_NONE;
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
     return r;
   end function;
 
-  function unpack_x1x2_ctrl(c : x1x2_ctrl_t) return ctrl_t is
-    variable r : ctrl_t := CTRL_NOP;
+  function to_m_op(op : x2_op_t) return m_op_t is
   begin
-    r.is_real_instruction := c.is_real_instruction;
-    r.memory_read         := c.memory_read;
-    r.memory_write := c.memory_write;
-    if c.sp_op = SP_OP_PUSH then
-      r.memory_address_from_sp  := '1';
-      r.stack_pointer_decrement := '1';
-    elsif c.sp_op = SP_OP_POP then
-      r.memory_address_from_sp  := '1';
-      r.stack_pointer_increment := '1';
-    elsif c.memory_write = '1' then
-      r.base_address_is_operand_b := '1';
-    end if;
-    if c.jump_condition /= "00" then
-      r.is_conditional_jump := '1';
-      r.jump_condition      := c.jump_condition;
-    end if;
-    if c.flow_op = FLOW_RET then
-      r.is_return := '1';
-    elsif c.flow_op = FLOW_RTI then
-      r.is_return_from_interrupt := '1';
-    elsif c.flow_op = FLOW_INT then
-      r.is_software_interrupt := '1';
-    elsif c.flow_op = FLOW_HW then
-      r.is_hardware_interrupt := '1';
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
-    return r;
+    case op is
+      when X2_NOP             => return M_NOP;
+      when X2_WB_ALU          => return M_WB_ALU;
+      when X2_LDD | X2_POP    => return M_WB_LOAD;
+      when X2_OUT             => return M_OUT;
+      when X2_RET             => return M_RET;
+      when X2_RTI             => return M_RTI;
+      when others             => return M_REAL;
+    end case;
   end function;
 
-  function pack_x2m_ctrl(c : ctrl_t) return x2m_ctrl_t is
-    variable r : x2m_ctrl_t := X2M_CTRL_NOP;
+  function to_w_op(op : m_op_t) return w_op_t is
   begin
-    r.is_real_instruction := c.is_real_instruction;
-    r.memory_read         := c.memory_read;
-    if c.is_return = '1' then
-      r.ret_op := RET_RET;
-    elsif c.is_return_from_interrupt = '1' then
-      r.ret_op := RET_RTI;
-    else
-      r.ret_op := RET_NONE;
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
-    return r;
-  end function;
-
-  function unpack_x2m_ctrl(c : x2m_ctrl_t) return ctrl_t is
-    variable r : ctrl_t := CTRL_NOP;
-  begin
-    r.is_real_instruction := c.is_real_instruction;
-    r.memory_read         := c.memory_read;
-    if c.ret_op = RET_RET then
-      r.is_return := '1';
-    elsif c.ret_op = RET_RTI then
-      r.is_return_from_interrupt := '1';
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
-    return r;
-  end function;
-
-  function pack_mw_ctrl(c : ctrl_t) return mw_ctrl_t is
-    variable r : mw_ctrl_t := MW_CTRL_NOP;
-  begin
-    r.is_real_instruction := c.is_real_instruction;
-    if c.is_return = '1' then
-      r.ret_op := RET_RET;
-    elsif c.is_return_from_interrupt = '1' then
-      r.ret_op := RET_RTI;
-    else
-      r.ret_op := RET_NONE;
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
-    return r;
-  end function;
-
-  function unpack_mw_ctrl(c : mw_ctrl_t) return ctrl_t is
-    variable r : ctrl_t := CTRL_NOP;
-  begin
-    r.is_real_instruction := c.is_real_instruction;
-    if c.ret_op = RET_RET then
-      r.is_return := '1';
-    elsif c.ret_op = RET_RTI then
-      r.is_return_from_interrupt := '1';
-    end if;
-    r.write_port_1_enable := c.write_port_1_enable;
-    r.write_out_port      := c.write_out_port;
-    return r;
+    case op is
+      when M_NOP                => return W_NOP;
+      when M_WB_ALU | M_WB_LOAD => return W_REG;
+      when M_OUT                => return W_OUT;
+      when M_RTI                => return W_RTI;
+      when others               => return W_REAL;
+    end case;
   end function;
 
 end package body cpu_pkg;

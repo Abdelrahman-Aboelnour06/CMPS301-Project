@@ -41,7 +41,7 @@ begin
     wait for 1 ns;
     d_in.control <= C_ADD;
     d_in.operand_a <= x"11111111"; d_in.operand_b <= x"22222222";
-    d_in.read_addr_1 <= "001"; d_in.read_addr_2 <= "010"; d_in.write_addr_1 <= "011";
+    d_in.fwd_sel_a <= "01"; d_in.fwd_sel_b <= "10"; d_in.write_addr_1 <= "011";
     d_in.offset <= x"ABC";
     tick;
     check(d_out.control = DX1_CTRL_NOP, "reset -> bubble", errs);
@@ -50,8 +50,8 @@ begin
     check(d_out.control = C_ADD, "capture ctrl", errs);
     check_eq(d_out.operand_a, x"11111111", "capture a", errs);
     check_eq(d_out.operand_b, x"22222222", "capture b", errs);
-    check_eq(d_out.read_addr_1, "001", "capture ra1", errs);
-    check_eq(d_out.read_addr_2, "010", "capture ra2", errs);
+    check_eq(d_out.fwd_sel_a, "01", "capture sel_a", errs);
+    check_eq(d_out.fwd_sel_b, "10", "capture sel_b", errs);
     check_eq(d_out.write_addr_1, "011", "capture wa1", errs);
     check_eq(d_out.offset, x"ABC", "capture offset", errs);
 

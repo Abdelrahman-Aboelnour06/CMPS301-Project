@@ -70,6 +70,11 @@ architecture rtl of top is
   signal ctrl_d                    : ctrl_t := CTRL_NOP;
   signal dx1_ctrl_d                : dx1_ctrl_t := DX1_CTRL_NOP;
   signal decode_read_addr_1        : raddr_t := "000";
+  signal decode_fwd_sel_a          : std_logic_vector(1 downto 0) := "00";
+  signal decode_fwd_sel_b          : std_logic_vector(1 downto 0) := "00";
+  signal d_fwd_x2_we1              : std_logic := '0';
+  signal d_fwd_m_we1               : std_logic := '0';
+  signal d_fwd_w_we1               : std_logic := '0';
   signal decode_read_addr_2        : raddr_t := "000";
   signal decode_write_addr_1       : raddr_t := "000";
   signal rename_map                : rename_map_t := RENAME_MAP_RESET;
@@ -352,8 +357,8 @@ begin
     control      => dx1_ctrl_d,
     operand_a    => regfile_read_data_1,
     operand_b    => decode_operand_b,
-    read_addr_1  => decode_read_addr_1,
-    read_addr_2  => decode_read_addr_2,
+    fwd_sel_a    => decode_fwd_sel_a,
+    fwd_sel_b    => decode_fwd_sel_b,
     write_addr_1 => decode_write_addr_1,
     offset       => instruction_word(MEMINDEX-1 downto 0));
 
@@ -373,27 +378,46 @@ begin
   m_fwd_we1  <= '1' when (x2_m_reg.control = M_WB_ALU or x2_m_reg.control = M_WB_LOAD) else '0';
   m_is_load  <= '1' when x2_m_reg.control = M_WB_LOAD else '0';
 
-  u_forward : entity work.forward_unit
+  -- Forward selects are decided in D, one cycle early: the X1/X2/M stages
+  -- never stall, so whatever is in X1/X2/M now is in X2/M/W next cycle.
+  d_fwd_x2_we1 <= '1' when d_x1_reg.control.x2_op = X2_WB_ALU else '0';
+  d_fwd_m_we1  <= '1' when (to_m_op(x1_x2_reg.control) = M_WB_ALU or
+                            to_m_op(x1_x2_reg.control) = M_WB_LOAD) else '0';
+  d_fwd_w_we1  <= '1' when to_w_op(x2_m_reg.control) = W_REG else '0';
+
+  u_forward_sel : entity work.forward_unit
     port map (
-      ra1     => d_x1_reg.read_addr_1,
-      ra2     => d_x1_reg.read_addr_2,
-      use_a   => d_x1_reg.control.reads_operand_a,
-      use_b   => d_x1_reg.control.reads_operand_b,
-      rf_a    => d_x1_reg.operand_a,
-      rf_b    => d_x1_reg.operand_b,
-      x2_we1  => x2_fwd_we1,
-      x2_wa1  => x1_x2_reg.write_addr_1,
-      x2_res1 => x1_x2_reg.result_1,
-      m_we1   => m_fwd_we1,
-      m_wa1   => x2_m_reg.write_addr_1,
-      m_res1  => memory_stage_result,
-      w_we1   => wb_reg_we,
-      w_wa1   => m_w_reg.write_addr_1,
-      w_res1  => m_w_reg.result_1,
-      fa      => forwarded_operand_a,
-      fb      => forwarded_operand_b,
-      sel_a   => open,
-      sel_b   => open);
+      ra1     => decode_read_addr_1,
+      ra2     => decode_read_addr_2,
+      use_a   => ctrl_d.reads_operand_a,
+      use_b   => ctrl_d.reads_operand_b,
+      rf_a    => WORD_ZERO,
+      rf_b    => WORD_ZERO,
+      x2_we1  => d_fwd_x2_we1,
+      x2_wa1  => d_x1_reg.write_addr_1,
+      x2_res1 => WORD_ZERO,
+      m_we1   => d_fwd_m_we1,
+      m_wa1   => x1_x2_reg.write_addr_1,
+      m_res1  => WORD_ZERO,
+      w_we1   => d_fwd_w_we1,
+      w_wa1   => x2_m_reg.write_addr_1,
+      w_res1  => WORD_ZERO,
+      fa      => open,
+      fb      => open,
+      sel_a   => decode_fwd_sel_a,
+      sel_b   => decode_fwd_sel_b);
+
+  -- X1 operand muxes driven by the registered selects
+  with d_x1_reg.fwd_sel_a select forwarded_operand_a <=
+    x1_x2_reg.result_1  when "01",
+    memory_stage_result when "10",
+    m_w_reg.result_1    when "11",
+    d_x1_reg.operand_a  when others;
+  with d_x1_reg.fwd_sel_b select forwarded_operand_b <=
+    x1_x2_reg.result_1  when "01",
+    memory_stage_result when "10",
+    m_w_reg.result_1    when "11",
+    d_x1_reg.operand_b  when others;
 
   u_alu : entity work.alu
     port map (

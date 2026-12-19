@@ -225,8 +225,8 @@ package cpu_pkg is
     control      : dx1_ctrl_t;
     operand_a    : word_t;
     operand_b    : word_t;
-    read_addr_1  : raddr_t;
-    read_addr_2  : raddr_t;
+    fwd_sel_a    : std_logic_vector(1 downto 0);  -- forward select, computed in D
+    fwd_sel_b    : std_logic_vector(1 downto 0);
     write_addr_1 : raddr_t;
     offset       : maddr_t;
   end record;
@@ -235,8 +235,8 @@ package cpu_pkg is
     control      => DX1_CTRL_NOP,
     operand_a    => WORD_ZERO,
     operand_b    => WORD_ZERO,
-    read_addr_1  => "000",
-    read_addr_2  => "000",
+    fwd_sel_a    => "00",
+    fwd_sel_b    => "00",
     write_addr_1 => "000",
     offset       => MADDR_ZERO);
 

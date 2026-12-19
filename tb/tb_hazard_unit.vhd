@@ -24,7 +24,7 @@ architecture sim of tb_hazard_unit is
   signal m_op              : m_op_t := M_NOP;
   signal mispredict        : std_logic := '0';
   signal boot_busy         : std_logic := '0';
-  signal stall, d_redirect, fetch_hold, w_load : std_logic;
+  signal stall, d_redirect, w_load : std_logic;
   signal halt_stop, halted, ifd_flush, dx1_flush, pc_en : std_logic;
 begin
   clk <= not clk after 5 ns;
@@ -37,7 +37,7 @@ begin
               x1_op => x1_op, x1_wa1 => x1_wa1, x2_op => x2_op,
               m_op => m_op, mispredict => mispredict,
               boot_busy => boot_busy, stall => stall,
-              d_redirect => d_redirect, fetch_hold => fetch_hold,
+              d_redirect => d_redirect,
               w_load => w_load, halt_stop => halt_stop, halted => halted,
               ifd_flush => ifd_flush, dx1_flush => dx1_flush,
               pc_en => pc_en);
@@ -135,8 +135,7 @@ begin
           when others => if k = 1 then m_op <= M_RTI; else m_op   <= M_RET;    end if;
         end case;
         wait for 1 ns;
-        check_sl(fetch_hold, '1', "hold stage " & integer'image(s), errs);
-        check_sl(ifd_flush, '1', "hold squashes stage " & integer'image(s), errs);
+                check_sl(ifd_flush, '1', "hold squashes stage " & integer'image(s), errs);
         if s = 3 then
           check_sl(w_load, '1', "M loads PC", errs);
           check_sl(pc_en, '1', "pc_en on M load", errs);
@@ -148,7 +147,6 @@ begin
     end loop;
     idle;
     wait for 1 ns;
-    check_sl(fetch_hold, '0', "no hold once in W", errs);
     check_sl(w_load, '0', "no load in W", errs);
     check_sl(pc_en, '1', "pc_en released in W", errs);
 

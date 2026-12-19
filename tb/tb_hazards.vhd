@@ -7,7 +7,7 @@
 --             taken, three mispredicted Jcc in a row, SETC + JC
 --   callint : CALL/RET, INT 0 / INT 1 with CCR shadow restore, SWAP
 --             forwarding, SWAP Rx,Rx, SHL/SHR, IN/OUT, NOT
---   irq     : two INTR.IN pulses during a JZ/JMP loop: injection gating
+--   irq     : two one-cycle INTR.IN pulses during a JZ/JMP loop: injection gating
 --             (Jcc in flight), ISR with PUSH/POP/flags, RTI CCR restore
 --   drain   : IRQ handler sees every already-fetched INC before RTI
 --   irqmiss : IRQ during a mispredicted JZ resumes at the fall-through PC
@@ -216,9 +216,9 @@ begin
     end if;
   end process;
 
-  -- INTR.IN for the "irq" core: high for edges t = 30..31 and t = 120..124
-  intr(3) <= '1' when (cycle >= 30 and cycle < 32) or (cycle >= 120 and cycle < 125)
-             else '0';
+  -- INTR.IN for the "irq" core: one-cycle pulses at t = 30 and t = 120
+  -- (the interrupt input is a one-cycle pulse; it is latched as pending).
+  intr(3) <= '1' when cycle = 30 or cycle = 120 else '0';
 
   -- The IRQ sampling edge fetches address 22 in both directed programs.
   intr(4 to 5) <= "11" when cycle = 8 else "00";

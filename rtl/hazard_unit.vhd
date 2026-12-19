@@ -7,8 +7,8 @@
 --                forwarded from M (RAM q_b). Suppressed by a mispredict.
 --   d_redirect : JMP / CALL / Jcc (predict taken) / INT / IRQ micro-op /
 --                vector word in D redirects the PC (unless X2 flushes).
---   fetch_hold : RET or RTI anywhere in D, X1, X2, M -> no new fetch
---                until M loads the PC.
+--   hold       : (internal) RET or RTI anywhere in D, X1, X2, M -> no new
+--                fetch until M loads the PC; squashes IF/D and holds the PC.
 --   halt_stop  : HLT reached D (not flushed) or the core is halted.
 --                Fetch stops forever; older instructions drain. No clock
 --                gating.
@@ -45,7 +45,6 @@ entity hazard_unit is
     -- outputs
     stall          : out std_logic;
     d_redirect     : out std_logic;
-    fetch_hold     : out std_logic;
     w_load         : out std_logic;
     halt_stop      : out std_logic;
     halted         : out std_logic;
@@ -102,7 +101,6 @@ begin
 
   stall      <= stall_i;
   d_redirect <= redir_i;
-  fetch_hold <= hold_i;
   w_load     <= wload_i;
   halt_stop  <= hstop_i;
   halted     <= halted_r;

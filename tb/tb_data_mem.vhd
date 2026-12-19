@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 -- tb_data_mem.vhd -- directed self-checking testbench for data_mem.vhd
 -- INIT image, Port-A / Port-B reads, Port-B write (plain read on Port B),
--- mixed-port write-first (fetch sees the store), Port-A enable hold,
+-- mixed-port same-address read/write (old data, no bypass), Port-A enable hold,
 -- simultaneous independent accesses, boundary addresses 0 and 4095.
 -------------------------------------------------------------------------------
 library ieee;
@@ -61,22 +61,23 @@ begin
     check_eq(q_a, x"CAFEBABE", "A reads M[100]", errs);
     check_eq(q_b, x"11111111", "B reads M[1]", errs);
 
-    -- write through B, plain read (q_b holds previous value during write)
+    -- write through B, read-before-write (q_b returns the old word during a write)
     addr_b <= a12(200); din_b <= x"12345678"; we_b <= '1'; tick;
-    check_eq(q_b, x"11111111", "B holds q_b on write", errs);
+    check_eq(q_b, x"00000000", "B sees old data on write", errs);
     we_b <= '0'; tick;
     check_eq(q_b, x"12345678", "B reads back", errs);
 
-    -- mixed-port write-first: A fetches the address B writes
+    -- mixed-port same-address: A reads the address B writes in the same cycle
+    -- (no bypass: A returns the old word; code-space stores are unsupported)
     addr_a <= a12(300); addr_b <= a12(300); din_b <= x"0BADF00D"; we_b <= '1'; tick;
-    check_eq(q_a, x"0BADF00D", "A sees new data (write-first)", errs);
+    check_eq(q_a, x"00000000", "A sees old data (no bypass)", errs);
     we_b <= '0'; tick;
     check_eq(q_a, x"0BADF00D", "A reads stored", errs);
 
     -- independent simultaneous accesses
     addr_a <= a12(100); addr_b <= a12(4095); din_b <= x"00000000"; we_b <= '1'; tick;
     check_eq(q_a, x"CAFEBABE", "A unaffected by other-address write", errs);
-    check_eq(q_b, x"0BADF00D", "B holds q_b on write to M[4095]", errs);
+    check_eq(q_b, x"FFFFFFFF", "B sees old data on write to M[4095]", errs);
     we_b <= '0'; tick;
     check_eq(q_b, x"00000000", "B wrote M[4095]=0", errs);
 

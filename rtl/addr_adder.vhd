@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 -- addr_adder.vhd -- X2 effective-address adder for LDD / STD.
---   ea = base + offset  (offset is the sign-extended 16-bit immediate)
--- The full 32-bit sum is produced; the RAM uses ea[11:0].
+--   ea = base + offset, modulo 2^12: the RAM index is only 12 bits, so the
+--   adder is 12 bits wide (the upper address bits never reach the RAM).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -10,9 +10,9 @@ use work.cpu_pkg.all;
 
 entity addr_adder is
   port (
-    base   : in  word_t;
-    offset : in  word_t;
-    ea     : out word_t
+    base   : in  maddr_t;
+    offset : in  maddr_t;
+    ea     : out maddr_t
   );
 end entity addr_adder;
 

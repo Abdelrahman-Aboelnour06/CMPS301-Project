@@ -1,6 +1,8 @@
 -------------------------------------------------------------------------------
--- intr_fsm.vhd -- Latch IRQ edges, drain the pipeline, then issue the
--- interrupt micro-op. One request can wait while an ISR runs; RTI releases it.
+-- intr_fsm.vhd -- Latch the one-cycle IRQ pulse, drain the pipeline, then
+-- issue the interrupt micro-op. Nested interrupts are not supported (not
+-- required by the project): there is no in-ISR tracking and no edge detector,
+-- INTR.IN is a one-cycle pulse that is latched as pending (TA Q&A 17, 24, 25).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -21,15 +23,12 @@ entity intr_fsm is
     inject       : out std_logic;
     calm         : out std_logic;
     drain        : out std_logic;
-    intr_pending : out std_logic;
-    in_isr       : out std_logic
+    intr_pending : out std_logic
   );
 end entity intr_fsm;
 
 architecture rtl of intr_fsm is
-  signal prev_r    : std_logic := '1';
   signal pending_r : std_logic := '0';
-  signal in_isr_r  : std_logic := '0';
   signal pipe_busy : std_logic;
   signal calm_i    : std_logic;
   signal inject_i  : std_logic;
@@ -40,7 +39,7 @@ begin
                          m_op  /= M_NOP  or w_op  /= W_NOP) else '0';
   calm_i    <= not (front_busy or pipe_busy or boot_busy or halted);
 
-  drain_i  <= pending_r and not (in_isr_r or boot_busy or halted);
+  drain_i  <= pending_r and not (boot_busy or halted);
   inject_i <= drain_i and calm_i;
   inject   <= inject_i;
   calm     <= calm_i;
@@ -50,27 +49,14 @@ begin
   begin
     if rising_edge(clk) then
       if reset = '1' then
-        prev_r    <= '1';          -- a level already high at reset is not an edge
         pending_r <= '0';
-        in_isr_r  <= '0';
-      else
-        prev_r <= intr_in;
-
-        if halted = '0' and intr_in = '1' and prev_r = '0' then
-          pending_r <= '1';
-        elsif inject_i = '1' then
-          pending_r <= '0';
-        end if;
-
-        if x2_op = X2_ISR then
-          in_isr_r <= '1';
-        elsif w_op = W_RTI then
-          in_isr_r <= '0';
-        end if;
+      elsif halted = '0' and intr_in = '1' then
+        pending_r <= '1';           -- a new pulse beats a coincident clear
+      elsif inject_i = '1' then
+        pending_r <= '0';
       end if;
     end if;
   end process;
 
   intr_pending <= pending_r;
-  in_isr       <= in_isr_r;
 end architecture rtl;

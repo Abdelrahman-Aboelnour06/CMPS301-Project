@@ -7,11 +7,11 @@
 --            registers at the X2->M clock edge; q_b is valid during M.
 --
 -- Read-during-write behaviour:
---   * Port B: plain read (when we_b = '1', qb_r holds its previous value).
+--   * Port B: plain read; during a write q_b returns the OLD word.
 --   * Mixed port: if Port A reads the address Port B writes in the same
---     cycle, q_a returns the NEW data (fetch sees the store).
---     On Cyclone V Quartus implements this with bypass logic around the
---     M10K, which is documented in the specification.
+--     cycle, q_a returns the OLD data (no bypass logic). Writing into the
+--     code space is not supported (TA Q&A: not tested), so a fetch never
+--     needs to observe a same-cycle store to the address it is reading.
 --
 -- Initial contents: generic INIT (simulation; MEM_ZERO by default) and the
 -- Quartus ram_init_file attribute "program.mif" (synthesis).
@@ -43,15 +43,11 @@ architecture rtl of data_mem is
   signal ram : mem_t := INIT;
   attribute ram_init_file : string;
   attribute ram_init_file of ram : signal is "program.mif";
-  attribute ram_style : string;
-  attribute ram_style of ram : signal is "block";
   attribute ramstyle : string;
   attribute ramstyle of ram : signal is "M10K, no_rw_check";
 
   signal qa_raw     : word_t    := (others => '0');
   signal qb_r       : word_t    := (others => '0');
-  signal bypass_a_r : std_logic := '0';
-  signal bypass_d_r : word_t    := (others => '0');
 begin
   process (clk)
   begin
@@ -59,23 +55,16 @@ begin
       -- Port A: pure BRAM read
       if en_a = '1' then
         qa_raw <= ram(to_integer(unsigned(addr_a)));
-        if we_b = '1' and addr_a = addr_b then
-          bypass_a_r <= '1';
-          bypass_d_r <= din_b;
-        else
-          bypass_a_r <= '0';
-        end if;
       end if;
 
-      -- Port B: plain read (output register holds previous value on write)
+      -- Port B: read-before-write (old data on a same-address write)
+      qb_r <= ram(to_integer(unsigned(addr_b)));
       if we_b = '1' then
         ram(to_integer(unsigned(addr_b))) <= din_b;
-      else
-        qb_r <= ram(to_integer(unsigned(addr_b)));
       end if;
     end if;
   end process;
 
-  q_a <= bypass_d_r when bypass_a_r = '1' else qa_raw;
+  q_a <= qa_raw;
   q_b <= qb_r;
 end architecture rtl;

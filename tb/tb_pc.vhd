@@ -1,7 +1,7 @@
 -------------------------------------------------------------------------------
 -- tb_pc.vhd -- directed self-checking testbench for pc.vhd
 -- Reset value, load, hold (en = 0), PC+1 incrementer including the
--- 0xFFFFFFFF -> 0 wrap, reset priority over enable.
+-- 12-bit incrementer (0xFFF -> 0 wrap), upper PC bits stay 0, reset priority.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -15,9 +15,9 @@ architecture sim of tb_pc is
   signal clk      : std_logic := '0';
   signal reset    : std_logic := '1';
   signal en       : std_logic := '0';
-  signal pc_next  : word_t := (others => '0');
+  signal pc_next  : maddr_t := (others => '0');
   signal pc_q     : word_t;
-  signal pc_plus1 : word_t;
+  signal pc_plus1 : maddr_t;
 begin
   clk <= not clk after 5 ns;
 
@@ -33,29 +33,26 @@ begin
       wait for 1 ns;
     end procedure;
   begin
-    pc_next <= x"DEADBEEF"; en <= '1'; reset <= '1';
+    pc_next <= x"EEF"; en <= '1'; reset <= '1';
     tick;
     check_eq(pc_q, x"00000000", "reset -> 0 (priority over en)", errs);
-    check_eq(pc_plus1, x"00000001", "0 + 1", errs);
+    check_eq(pc_plus1, x"001", "0 + 1", errs);
 
-    reset <= '0'; pc_next <= x"00000010"; en <= '1'; tick;
+    reset <= '0'; pc_next <= x"010"; en <= '1'; tick;
     check_eq(pc_q, x"00000010", "load 0x10", errs);
-    check_eq(pc_plus1, x"00000011", "0x10 + 1", errs);
+    check_eq(pc_plus1, x"011", "0x10 + 1", errs);
 
-    en <= '0'; pc_next <= x"00000999"; tick;
+    en <= '0'; pc_next <= x"999"; tick;
     check_eq(pc_q, x"00000010", "hold", errs);
     tick;
     check_eq(pc_q, x"00000010", "hold 2", errs);
 
-    en <= '1'; pc_next <= x"FFFFFFFF"; tick;
-    check_eq(pc_q, x"FFFFFFFF", "load max", errs);
-    check_eq(pc_plus1, x"00000000", "max + 1 wraps", errs);
-
-    pc_next <= x"00000FFF"; tick;
-    check_eq(pc_plus1, x"00001000", "4095 + 1 (no 12-bit narrowing)", errs);
+    en <= '1'; pc_next <= x"FFF"; tick;
+    check_eq(pc_q, x"00000FFF", "load max (upper bits 0)", errs);
+    check_eq(pc_plus1, x"000", "4095 + 1 wraps to 0 (12-bit)", errs);
 
     -- sequential counting using its own incrementer
-    pc_next <= x"00000000"; tick;
+    pc_next <= x"000"; tick;
     for i in 1 to 5 loop
       pc_next <= pc_plus1; tick;
     end loop;

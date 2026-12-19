@@ -8,7 +8,6 @@ vsim -c -do "do scripts/questa_compile.do; quit"
 # --- 2. Unit & Integration Testbenches ---
 vsim -c work.tb_pc -do "set NumericStdNoWarnings 1; run -all; quit"
 vsim -c work.tb_pc_mux -do "set NumericStdNoWarnings 1; run -all; quit"
-vsim -c work.tb_instr_mem -do "set NumericStdNoWarnings 1; run -all; quit"
 vsim -c work.tb_if_d -do "set NumericStdNoWarnings 1; run -all; quit"
 vsim -c work.tb_regfile -do "set NumericStdNoWarnings 1; run -all; quit"
 vsim -c work.tb_control -do "set NumericStdNoWarnings 1; run -all; quit"

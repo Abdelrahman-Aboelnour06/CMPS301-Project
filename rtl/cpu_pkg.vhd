@@ -171,7 +171,7 @@ package cpu_pkg is
   constant X2_RTI    : x2_op_t := "0111";  -- SP++ read -> load PC in M, restore CCR/ISR in W
   constant X2_STD    : x2_op_t := "1000";  -- EA write (base_b)
   constant X2_PUSH   : x2_op_t := "1001";  -- SP write, SP-- (PUSH, CALL)
-  constant X2_ISR    : x2_op_t := "1010";  -- SP write, SP--, save CCR, set in_isr (INT, HW_IRQ)
+  constant X2_ISR    : x2_op_t := "1010";  -- SP write, SP--, save CCR (INT, HW_IRQ)
   constant X2_JZ     : x2_op_t := "1101";  -- JZ resolution (low 2 bits = COND_Z)
   constant X2_JN     : x2_op_t := "1110";  -- JN resolution (low 2 bits = COND_N)
   constant X2_JC     : x2_op_t := "1111";  -- JC resolution (low 2 bits = COND_C)
@@ -192,7 +192,7 @@ package cpu_pkg is
   constant W_REAL    : w_op_t := "001";    -- real, no W effect
   constant W_REG     : w_op_t := "010";    -- write regfile
   constant W_OUT     : w_op_t := "100";    -- write OUT.PORT
-  constant W_RTI     : w_op_t := "111";    -- restore CCR & clear in_isr
+  constant W_RTI     : w_op_t := "111";    -- restore CCR
 
   -- D -> X1 compact control record (10 bits)
   type dx1_ctrl_t is record

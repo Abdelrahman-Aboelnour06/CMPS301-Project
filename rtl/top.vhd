@@ -8,7 +8,7 @@
 --        IN.PORT sample.
 --   X2 : LDD/STD address adder, SP read/update, Jcc resolution, flush.
 --   M  : RAM Port B access (inputs registered at the X2->M edge), PC load for RET/RTI.
---   W  : register-file write, OUT.PORT write, CCR restore / in_isr clear for RTI.
+--   W  : register-file write, OUT.PORT write, CCR restore for RTI.
 --
 -- Generic PROG gives the initial memory image in simulation.
 -------------------------------------------------------------------------------
@@ -37,16 +37,13 @@ end entity top;
 
 architecture rtl of top is
 
-  constant ZERO20 : std_logic_vector(WIDTH-MEMINDEX-1 downto 0) := (others => '0');
-
   -- ------------------------------------------------------------ Reset / Boot
   signal boot_busy : std_logic := '1';
 
   -- ------------------------------------------------------------ Fetch (F)
   signal current_pc       : word_t := WORD_ZERO;
-  signal pc_plus_1        : word_t := WORD_ZERO;
-  signal next_pc          : word_t := WORD_ZERO;
-  signal pc_select        : std_logic_vector(2 downto 0) := "000";
+  signal pc_plus_1        : maddr_t := MADDR_ZERO;
+  signal next_pc          : maddr_t := MADDR_ZERO;
   signal pc_write_enable  : std_logic := '0';
   signal fetch_ram_addr   : maddr_t := (others => '0');
   signal fetch_ram_enable : std_logic := '1';
@@ -78,9 +75,9 @@ architecture rtl of top is
   signal decode_flow_redirects     : std_logic := '0';
   signal decode_operand_b          : word_t := WORD_ZERO;
   signal decode_aux                : word_t := WORD_ZERO;
-  signal decode_jump_target_imm    : word_t := WORD_ZERO;
-  signal decode_sw_int_vector_addr : word_t := WORD_ZERO;
-  signal decode_branch_target      : word_t := WORD_ZERO;
+  signal decode_jump_target_imm    : maddr_t := MADDR_ZERO;
+  signal decode_sw_int_vector_addr : maddr_t := MADDR_ZERO;
+  signal decode_branch_target      : maddr_t := MADDR_ZERO;
   signal decode_redirect_request   : std_logic := '0';
   signal regs                      : reg_array_t := (others => WORD_ZERO);
 
@@ -93,7 +90,6 @@ architecture rtl of top is
   signal regfile_read_data_2                   : word_t := WORD_ZERO;
   signal forwarded_operand_a                   : word_t := WORD_ZERO;
   signal forwarded_operand_b                   : word_t := WORD_ZERO;
-  signal forward_select_a, forward_select_b    : std_logic_vector(1 downto 0) := "00";
   signal x2_fwd_we1                            : std_logic := '0';
   signal m_fwd_we1                             : std_logic := '0';
   signal m_is_load                             : std_logic := '0';
@@ -105,7 +101,6 @@ architecture rtl of top is
   signal ccr_restore                           : std_logic := '0';
   signal ccr_clr                               : std_logic_vector(2 downto 0) := "000";
   signal ccr_val                               : std_logic_vector(3 downto 0) := "0000";
-  signal shadow_val                            : std_logic_vector(3 downto 0) := "0000";
 
   -- ------------------------------------------------------------ X1/X2 Bus
   signal x1x2_in   : x1_x2_t := X1_X2_NOP;
@@ -113,18 +108,15 @@ architecture rtl of top is
 
   -- ------------------------------------------------------------ Execute-2 (X2)
   signal execute2_base_12        : maddr_t := MADDR_ZERO;
-  signal execute2_base_addr      : word_t := WORD_ZERO;
-  signal execute2_offset_addr    : word_t := WORD_ZERO;
-  signal execute2_effective_addr : word_t := WORD_ZERO;
+  signal execute2_effective_addr : maddr_t := MADDR_ZERO;
   signal stack_pointer_value     : word_t := SP_RESET;
-  signal stack_pointer_mem_addr  : word_t := SP_RESET;
+  signal stack_pointer_mem_addr  : maddr_t := SP_RESET(MEMINDEX-1 downto 0);
   signal execute2_mem_addr_12    : maddr_t := MADDR_ZERO;
   signal x2_sp_dec               : std_logic := '0';
   signal x2_sp_inc               : std_logic := '0';
   signal x2_mem_from_sp          : std_logic := '0';
   signal execute2_mem_write      : std_logic := '0';
   signal x2_branch_cond          : std_logic_vector(1 downto 0) := COND_NONE;
-  signal taken                   : std_logic := '0';
   signal mispredict              : std_logic := '0';
 
   -- ------------------------------------------------------------ X2/M Bus
@@ -146,7 +138,6 @@ architecture rtl of top is
   -- ------------------------------------------------------------ Hazard & Interrupts
   signal stall           : std_logic := '0';
   signal d_redirect      : std_logic := '0';
-  signal fetch_hold      : std_logic := '0';
   signal w_load          : std_logic := '0';
   signal halt_stop       : std_logic := '0';
   signal halted_i        : std_logic := '0';
@@ -155,9 +146,6 @@ architecture rtl of top is
   signal irq_front_busy  : std_logic;
   signal irq_drain       : std_logic;
   signal irq_block_fetch : std_logic;
-  signal intr_calm       : std_logic := '0';
-  signal intr_pending    : std_logic := '0';
-  signal in_isr          : std_logic := '0';
 
 begin
 
@@ -176,14 +164,13 @@ begin
   u_pc_mux : entity work.pc_mux
     port map (
       pc_plus1  => pc_plus_1,
-      w_target  => mem_ram_data,
-      x2_target => x1_x2_reg.result_1,
+      w_target  => mem_ram_data(MEMINDEX-1 downto 0),
+      x2_target => x1_x2_reg.result_1(MEMINDEX-1 downto 0),
       d_target  => decode_branch_target,
       sel_w     => w_load,
       sel_x2    => mispredict,
       sel_d     => d_redirect,
-      pc_next   => next_pc,
-      src       => pc_select);
+      pc_next   => next_pc);
 
   u_pc : entity work.pc
     port map (
@@ -203,14 +190,12 @@ begin
   pc_write_enable <= pc_enable_normal and
                      (not irq_drain or w_load or mispredict or d_redirect);
 
-  u_instr_mem : entity work.instr_mem
-    port map (
-      pc       => current_pc,
-      hold     => ram_fetch_hold,
-      ram_addr => fetch_ram_addr,
-      ram_en   => fetch_ram_enable,
-      ram_q    => fetch_ram_data,
-      instr    => instruction_word);
+  -- Fetch port of the unified RAM: PC[11:0] is the word index, the Port-A
+  -- clock enable is dropped while the fetch is held (stall / IRQ drain / HLT),
+  -- and the registered RAM output is the D-stage instruction word.
+  fetch_ram_addr   <= current_pc(MEMINDEX-1 downto 0);
+  fetch_ram_enable <= not ram_fetch_hold;
+  instruction_word <= fetch_ram_data;
 
   -- Track whether the word being fetched next cycle is an INT/IRQ vector
   vec_fetch_next <= '1' when (d_redirect = '1' and
@@ -288,11 +273,11 @@ begin
   decode_aux <= current_pc                            when decode_flow_redirects = '1' else
                 zext16(instruction_word(15 downto 0)) when opcode = OP_LDM else
                 sext16(instruction_word(15 downto 0));
-  decode_jump_target_imm    <= zext16(instruction_word(15 downto 0));
-  decode_sw_int_vector_addr <= x"0000000" & "001" & instruction_word(16);  -- 2 + index
+  decode_jump_target_imm    <= instruction_word(MEMINDEX-1 downto 0);
+  decode_sw_int_vector_addr <= x"00" & "001" & instruction_word(16);  -- 2 + index
 
-  decode_branch_target <= instruction_word          when decode_is_vector_word = '1' else
-                          x"00000001"               when ctrl_d.flow_op = FLOW_HW else
+  decode_branch_target <= instruction_word(MEMINDEX-1 downto 0) when decode_is_vector_word = '1' else
+                          x"001"                    when ctrl_d.flow_op = FLOW_HW else
                           decode_sw_int_vector_addr when ctrl_d.flow_op = FLOW_INT else
                           decode_jump_target_imm;
 
@@ -326,10 +311,9 @@ begin
       w_op         => m_w_reg.control,
       boot_busy    => boot_busy,
       inject       => decode_inject_irq,
-      calm         => intr_calm,
+      calm         => open,
       drain        => irq_drain,
-      intr_pending => intr_pending,
-      in_isr       => in_isr);
+      intr_pending => open);
 
   u_hazard : entity work.hazard_unit
     port map (
@@ -349,7 +333,6 @@ begin
       boot_busy      => boot_busy,
       stall          => stall,
       d_redirect     => d_redirect,
-      fetch_hold     => fetch_hold,
       w_load         => w_load,
       halt_stop      => halt_stop,
       halted         => halted_i,
@@ -403,8 +386,8 @@ begin
       w_res1  => m_w_reg.result_1,
       fa      => forwarded_operand_a,
       fb      => forwarded_operand_b,
-      sel_a   => forward_select_a,
-      sel_b   => forward_select_b);
+      sel_a   => open,
+      sel_b   => open);
 
   u_alu : entity work.alu
     port map (
@@ -437,7 +420,7 @@ begin
       save       => ccr_save,
       restore    => ccr_restore,
       ccr_out    => ccr_val,
-      shadow_out => shadow_val);
+      shadow_out => open);
 
   x1x2_in <= (
     control      => d_x1_reg.control.x2_op,
@@ -460,13 +443,11 @@ begin
   -- =========================================================================
   execute2_base_12     <= x1_x2_reg.base_b when x1_x2_reg.control = X2_STD
                           else x1_x2_reg.result_1(MEMINDEX-1 downto 0);
-  execute2_base_addr   <= ZERO20 & execute2_base_12;
-  execute2_offset_addr <= ZERO20 & x1_x2_reg.offset;
 
   u_addr_adder : entity work.addr_adder
     port map (
-      base   => execute2_base_addr,
-      offset => execute2_offset_addr,
+      base   => execute2_base_12,
+      offset => x1_x2_reg.offset,
       ea     => execute2_effective_addr);
 
   x2_sp_dec      <= '1' when (x1_x2_reg.control = X2_PUSH or x1_x2_reg.control = X2_ISR) else '0';
@@ -483,8 +464,8 @@ begin
       sp    => stack_pointer_value,
       addr  => stack_pointer_mem_addr);
 
-  execute2_mem_addr_12 <= stack_pointer_mem_addr(MEMINDEX-1 downto 0) when x2_mem_from_sp = '1'
-                          else execute2_effective_addr(MEMINDEX-1 downto 0);
+  execute2_mem_addr_12 <= stack_pointer_mem_addr when x2_mem_from_sp = '1'
+                          else execute2_effective_addr;
   execute2_mem_write   <= '1' when (reset = '0' and
                                     (x1_x2_reg.control = X2_STD or x2_sp_dec = '1')) else '0';
 
@@ -495,7 +476,7 @@ begin
     port map (
       cond       => x2_branch_cond,
       ccr        => ccr_val,
-      taken      => taken,
+      taken      => open,
       mispredict => mispredict,
       clr_mask   => ccr_clr);
 

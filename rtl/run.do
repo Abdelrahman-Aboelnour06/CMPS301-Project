@@ -27,8 +27,6 @@ vcom {*}$VCOM_OPTS pc.vhd
 echo "Compiling pc_mux.vhd ..."
 vcom {*}$VCOM_OPTS pc_mux.vhd
 
-echo "Compiling instr_mem.vhd ..."
-vcom {*}$VCOM_OPTS instr_mem.vhd
 
 echo "Compiling if_d.vhd ..."
 vcom {*}$VCOM_OPTS if_d.vhd

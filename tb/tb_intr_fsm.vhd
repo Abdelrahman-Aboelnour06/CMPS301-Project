@@ -20,7 +20,7 @@ architecture sim of tb_intr_fsm is
   signal w_op        : w_op_t  := W_NOP;
   signal halted      : std_logic := '0';
   signal boot_busy   : std_logic := '0';
-  signal inject, calm, drain, intr_pending, in_isr : std_logic;
+  signal inject, calm, drain, intr_pending : std_logic;
 begin
   clk <= not clk after 5 ns;
 
@@ -29,7 +29,7 @@ begin
               halted => halted, x1_op => x1_op, x2_op => x2_op,
               m_op => m_op, w_op => w_op,
               boot_busy => boot_busy, inject => inject, calm => calm, drain => drain,
-              intr_pending => intr_pending, in_isr => in_isr);
+              intr_pending => intr_pending);
 
   stim : process
     variable errs : natural := 0;
@@ -45,20 +45,20 @@ begin
       halted <= '0'; boot_busy <= '0'; front_busy <= '0';
     end procedure;
   begin
-    intr_in <= '1';                 -- held high during reset: must not latch
+    intr_in <= '1';                 -- high during reset: reset wins, nothing latches
     tick; tick;
     check_sl(intr_pending, '0', "reset pending", errs);
-    check_sl(in_isr, '0', "reset in_isr", errs);
+    intr_in <= '0';
     reset <= '0'; quiet; tick;
-    check_sl(intr_pending, '0', "level after reset is not an edge", errs);
+    check_sl(intr_pending, '0', "nothing pending after reset", errs);
     wait for 1 ns;
     check_sl(calm, '1', "calm", errs);
     check_sl(inject, '0', "nothing pending", errs);
 
-    -- rising edge latches
-    intr_in <= '0'; tick;
+    -- a one-cycle pulse latches
     intr_in <= '1'; tick;
-    check_sl(intr_pending, '1', "edge latched", errs);
+    intr_in <= '0';
+    check_sl(intr_pending, '1', "pulse latched", errs);
     check_sl(inject, '1', "inject when calm", errs);
 
     -- Any in-flight instruction must finish before injection.
@@ -90,45 +90,31 @@ begin
     check_sl(intr_pending, '0', "cleared on inject", errs);
     check_sl(inject, '0', "no re-inject once cleared", errs);
 
-    -- micro-op / INT leaves X2: in_isr set, pending stays clear
-    x2_op <= X2_ISR; tick;
-    x2_op <= X2_NOP;
-    check_sl(in_isr, '1', "in ISR", errs);
-    check_sl(intr_pending, '0', "pending clear after X2->M", errs);
-
-    -- new edge while in ISR is queued, not dropped
-    intr_in <= '0'; tick; intr_in <= '1'; tick;
-    check_sl(intr_pending, '1', "edge queued in ISR", errs);
-    check_sl(inject, '0', "no inject while in ISR", errs);
-    check_sl(drain, '0', "ISR fetches can continue", errs);
-
-    -- RTI in W clears in_isr; the queued request is injected next
-    w_op <= W_RTI; tick;
-    w_op <= W_NOP;
-    check_sl(in_isr, '0', "RTI clears in_isr", errs);
-    wait for 1 ns;
-    check_sl(inject, '1', "queued edge injects after RTI", errs);
+    -- pending stays clear with no new pulse
     tick;
-    check_sl(intr_pending, '0', "queued request consumed", errs);
-    -- level still high: no new request
-    tick;
-    check_sl(intr_pending, '0', "held level does not re-trigger", errs);
+    check_sl(intr_pending, '0', "pending stays clear", errs);
+    check_sl(inject, '0', "no inject without a request", errs);
 
-    -- an edge in the same cycle as an injection wins (set beats clear)
+    -- a pulse in the same cycle as an injection wins (set beats clear)
     boot_busy <= '1';               -- hold injection off while latching
-    intr_in <= '0'; tick; intr_in <= '1'; tick;
+    intr_in <= '1'; tick; intr_in <= '0';
     check_sl(intr_pending, '1', "latched again", errs);
     check_sl(inject, '0', "boot blocks inject", errs);
-    intr_in <= '0'; tick;
-    boot_busy <= '0'; intr_in <= '1'; tick;   -- inject cycle + new edge
-    check_sl(intr_pending, '1', "edge beats coincident clear", errs);
+    boot_busy <= '0'; intr_in <= '1'; tick;   -- inject cycle + new pulse
+    intr_in <= '0';
+    check_sl(intr_pending, '1', "pulse beats coincident clear", errs);
+
+    -- a pulse while halted is ignored
+    quiet; tick; tick;              -- consume the pending request
+    halted <= '1'; intr_in <= '1'; tick; intr_in <= '0';
+    check_sl(intr_pending, '0', "pulse ignored while halted", errs);
+    halted <= '0';
 
     -- reset clears everything
-    intr_in <= '0'; tick; intr_in <= '1'; tick;
+    intr_in <= '1'; tick; intr_in <= '0';
     reset <= '1'; tick;
     check_sl(intr_pending, '0', "reset pending", errs);
-    check_sl(in_isr, '0', "reset in_isr", errs);
-    reset <= '0'; intr_in <= '0';
+    reset <= '0';
     finish_tb("tb_intr_fsm", errs);
     wait;
   end process;

@@ -8,8 +8,8 @@ if {[string match "tb_top" $tb] || [string match "tb_system" $tb]} {
     add wave -radix hex /$tb/dut/R_values
     add wave -radix hex -group fetch  /$tb/dut/current_pc /$tb/dut/instruction_word /$tb/dut/if_d_reg.is_valid /$tb/dut/if_d_reg.is_interrupt_vector
     add wave -radix hex -group hazard /$tb/dut/stall /$tb/dut/mispredict /$tb/dut/d_redirect \
-                                      /$tb/dut/fetch_hold /$tb/dut/decode_inject_irq /$tb/dut/intr_pending /$tb/dut/in_isr
-    add wave -radix hex -group fwd    /$tb/dut/forward_select_a /$tb/dut/forward_select_b /$tb/dut/forwarded_operand_a /$tb/dut/forwarded_operand_b
+                                      /$tb/dut/decode_inject_irq
+    add wave -radix hex -group fwd    /$tb/dut/forwarded_operand_a /$tb/dut/forwarded_operand_b
 } else {
     add wave -r /$tb/*
 }

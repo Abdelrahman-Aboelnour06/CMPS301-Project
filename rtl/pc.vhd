@@ -13,9 +13,9 @@ entity pc is
     clk      : in  std_logic;
     reset    : in  std_logic;
     en       : in  std_logic;
-    pc_next  : in  word_t;
+    pc_next  : in  maddr_t;
     pc_q     : out word_t;
-    pc_plus1 : out word_t
+    pc_plus1 : out maddr_t
   );
 end entity pc;
 
@@ -28,11 +28,11 @@ begin
       if reset = '1' then
         pc_r <= (others => '0');
       elsif en = '1' then
-        pc_r <= pc_next;
+        pc_r <= x"00000" & pc_next;   -- upper 20 bits stay 0 (RAM index is 12 bits)
       end if;
     end if;
   end process;
 
   pc_q     <= pc_r;
-  pc_plus1 <= std_logic_vector(unsigned(pc_r) + 1);
+  pc_plus1 <= std_logic_vector(unsigned(pc_r(MEMINDEX-1 downto 0)) + 1);  -- 12-bit incrementer
 end architecture rtl;

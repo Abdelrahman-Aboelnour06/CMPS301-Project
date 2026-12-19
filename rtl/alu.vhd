@@ -1,7 +1,8 @@
 -------------------------------------------------------------------------------
 -- alu.vhd -- X1 ALU: single 32-bit shared adder/subtractor (handles INC, ADD,
--- SUB, and PASSB), 1-LUT logic unit (PASSA, NOT, AND, SETC), single 33-bit
--- barrel shifter, and IN.PORT input collapsed into a 4-source output mux.
+-- SUB), 1-LUT logic unit (PASSA, PASSB, NOT, AND, SETC), single 33-bit
+-- logic-only barrel shifter (SHL via bit reversal, no DSP blocks), and
+-- IN.PORT input collapsed into a 4-source output mux.
 --
 --   op         y                 z  n  c                     cv
 --   PASSA      a                 *  *  -                     0
@@ -70,14 +71,12 @@ begin
     variable cvv     : std_logic;
     variable k       : natural range 0 to 31;
   begin
-    -- 1. Shared adder/subtractor: INC, ADD, SUB, and PASSB (0 + b + 0)
+    -- 1. Shared adder/subtractor: INC, ADD, SUB
     a_eff  := a;
     b_eff  := b;
     cin    := '0';
     is_sub := '0';
-    if op = ALU_PASSB then
-      a_eff := WORD_ZERO;
-    elsif op = ALU_INC then
+    if op = ALU_INC then
       b_eff := WORD_ZERO;
       cin   := '1';
     elsif op = ALU_SUB then
@@ -88,11 +87,13 @@ begin
     s34   := ('0' & unsigned(a_eff) & cin) + ('0' & unsigned(b_eff) & cin);
     add_r := std_logic_vector(s34(WIDTH downto 1));
 
-    -- 2. Single-LUT logic path: PASSA, NOT, AND, SETC, others
+    -- 2. Single-LUT logic path: PASSA, PASSB, NOT, AND, SETC, others
     if op = ALU_NOT then
       logic_r := not a;
     elsif op = ALU_AND then
       logic_r := a and b;
+    elsif op = ALU_PASSB then
+      logic_r := b;
     else
       logic_r := a;
     end if;
@@ -120,8 +121,6 @@ begin
         r   := add_r;
         cc  := s34(WIDTH+1) xor is_sub;
         cvv := '1';
-      when ALU_PASSB =>
-        r := add_r;
       when ALU_SHL | ALU_SHR =>
         r := shift_r;
         if k > 0 then

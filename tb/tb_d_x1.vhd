@@ -40,27 +40,30 @@ begin
     en <= '1';
     wait for 1 ns;
     d_in.control <= C_ADD;
-        d_in.read_addr_1 <= "001"; d_in.read_addr_2 <= "010"; d_in.write_addr_1 <= "011";
-    d_in.imm <= "1" & x"ABCD";
+    d_in.operand_a <= x"11111111"; d_in.operand_b <= x"22222222";
+    d_in.fwd_sel_a <= "01"; d_in.fwd_sel_b <= "10"; d_in.write_addr_1 <= "011";
+    d_in.offset <= x"ABC";
     tick;
     check(d_out.control = DX1_CTRL_NOP, "reset -> bubble", errs);
 
     reset <= '0'; tick;
     check(d_out.control = C_ADD, "capture ctrl", errs);
-    check_eq(d_out.read_addr_1, "001", "capture ra1", errs);
-    check_eq(d_out.read_addr_2, "010", "capture ra2", errs);
+    check_eq(d_out.operand_a, x"11111111", "capture a", errs);
+    check_eq(d_out.operand_b, x"22222222", "capture b", errs);
+    check_eq(d_out.fwd_sel_a, "01", "capture sel_a", errs);
+    check_eq(d_out.fwd_sel_b, "10", "capture sel_b", errs);
     check_eq(d_out.write_addr_1, "011", "capture wa1", errs);
-    check_eq(d_out.imm, "1" & x"ABCD", "capture imm", errs);
+    check_eq(d_out.offset, x"ABC", "capture offset", errs);
 
     -- hold
-    en <= '0'; d_in.imm <= (others => '0'); d_in.control <= DX1_CTRL_NOP; tick;
+    en <= '0'; d_in.operand_a <= x"FFFFFFFF"; d_in.control <= DX1_CTRL_NOP; tick;
     check(d_out.control = C_ADD, "hold ctrl", errs);
-    check_eq(d_out.imm, "1" & x"ABCD", "hold imm", errs);
+    check_eq(d_out.operand_a, x"11111111", "hold a", errs);
 
     -- flush while en = 0: control cleared, datapath held (not unnecessarily clocked)
     flush <= '1'; tick;
     check(d_out.control = DX1_CTRL_NOP, "flush beats hold", errs);
-    check_eq(d_out.imm, "1" & x"ABCD", "flush does not clock datapath when en=0", errs);
+    check_eq(d_out.operand_a, x"11111111", "flush does not clock datapath when en=0", errs);
 
     -- flush with en = 1 and a valid control word
     en <= '1'; d_in.control <= C_ADD; tick;
@@ -69,6 +72,7 @@ begin
 
     flush <= '0'; tick;
     check(d_out.control = C_ADD, "normal again", errs);
+    check_eq(d_out.operand_a, x"FFFFFFFF", "max a", errs);
 
     reset <= '1'; tick;
     check(d_out.control = DX1_CTRL_NOP, "reset again", errs);

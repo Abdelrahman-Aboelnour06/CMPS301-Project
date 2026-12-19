@@ -1,7 +1,8 @@
 -------------------------------------------------------------------------------
 -- tb_regfile.vhd -- directed self-checking testbench for regfile.vhd
 -- Reset, writes to all 8 registers, both read ports, write enable, and
--- same-cycle read-during-write bypass.
+-- falling-edge write: a value written in the first half of a cycle is visible
+-- to a read in the second half of the same cycle (no bypass logic).
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -42,7 +43,7 @@ begin
     variable errs : natural := 0;
     procedure tick is
     begin
-      wait until rising_edge(clk);
+      wait until falling_edge(clk);
       wait for 1 ns;
     end procedure;
   begin
@@ -65,13 +66,14 @@ begin
       check_eq(rd2, VALS(7 - i), "port2 read R" & integer'image(7 - i), errs);
     end loop;
 
-    -- write-through: read the register being written in the same cycle
+    -- falling-edge write: old value until the falling edge, new value after it
     we1 <= '1'; wa1 <= r(6); wd1 <= x"0F0F0F0F"; ra1 <= r(6); ra2 <= r(0);
     wait for 1 ns;
-    check_eq(rd1, x"0F0F0F0F", "write-through port1", errs);
+    check_eq(rd1, VALS(6), "old value before falling edge", errs);
     check_eq(rd2, VALS(0), "unrelated read", errs);
     tick;
     we1 <= '0';
+    check_eq(rd1, x"0F0F0F0F", "new value after falling edge", errs);
     check_eq(regs(6), x"0F0F0F0F", "R6 written", errs);
 
     -- write enable low: no change

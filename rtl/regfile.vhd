@@ -1,9 +1,10 @@
 -------------------------------------------------------------------------------
 -- regfile.vhd -- 8 x 32 flip-flop register file.
---   * two asynchronous read ports with write-through bypass (a write in W
---     is visible to a read in D in the same cycle),
---   * one synchronous write port for W-stage results,
---   * synchronous reset clears all registers.
+--   * two asynchronous read ports, no bypass logic,
+--   * one write port clocked on the FALLING edge: the W-stage result is
+--     written in the first half of the cycle and read by D in the second
+--     half (classic write-first-half / read-second-half register file),
+--   * synchronous reset (also on the falling edge) clears all registers.
 -- SWAP exchanges logical-to-physical mappings in Decode (top.vhd).
 -- Implemented in logic (ramstyle "logic"), never in M10K blocks.
 -------------------------------------------------------------------------------
@@ -35,7 +36,7 @@ begin
 
   process (clk)
   begin
-    if rising_edge(clk) then
+    if falling_edge(clk) then
       if reset = '1' then
         regs <= (others => (others => '0'));
       else
@@ -46,11 +47,9 @@ begin
     end if;
   end process;
 
-  rd1 <= wd1 when (we1 = '1' and wa1 = ra1) else
-         regs(to_integer(unsigned(ra1)));
+  rd1 <= regs(to_integer(unsigned(ra1)));
 
-  rd2 <= wd1 when (we1 = '1' and wa1 = ra2) else
-         regs(to_integer(unsigned(ra2)));
+  rd2 <= regs(to_integer(unsigned(ra2)));
 
   regs_out <= regs;
 end architecture rtl;

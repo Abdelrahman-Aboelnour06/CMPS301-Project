@@ -68,6 +68,7 @@ architecture rtl of top is
   signal decode_is_vector_word     : std_logic := '0';
   signal decode_inject_irq         : std_logic := '0';
   signal ctrl_d                    : ctrl_t := CTRL_NOP;
+  signal dx1_ctrl_d                : dx1_ctrl_t := DX1_CTRL_NOP;
   signal decode_read_addr_1        : raddr_t := "000";
   signal decode_read_addr_2        : raddr_t := "000";
   signal decode_write_addr_1       : raddr_t := "000";
@@ -75,8 +76,8 @@ architecture rtl of top is
   signal decode_flow_redirects     : std_logic := '0';
   signal decode_operand_b          : word_t := WORD_ZERO;
   signal decode_aux                : word_t := WORD_ZERO;
-  signal decode_jump_target_imm    : maddr_t := MADDR_ZERO;
-  signal decode_sw_int_vector_addr : maddr_t := MADDR_ZERO;
+  signal decode_special_target     : maddr_t := MADDR_ZERO;
+  signal decode_use_special        : std_logic := '0';
   signal decode_branch_target      : maddr_t := MADDR_ZERO;
   signal decode_redirect_request   : std_logic := '0';
   signal regs                      : reg_array_t := (others => WORD_ZERO);
@@ -243,7 +244,8 @@ begin
       valid    => decode_is_real_instr,
       inject   => decode_inject_irq,
       ctrl_raw => open,
-      ctrl     => ctrl_d);
+      ctrl     => ctrl_d,
+      dx1      => dx1_ctrl_d);
 
   PROC_RENAME : process (clk)
     variable idx_dst, idx_src : integer range 0 to 7;
@@ -273,13 +275,14 @@ begin
   decode_aux <= current_pc                            when decode_flow_redirects = '1' else
                 zext16(instruction_word(15 downto 0)) when opcode = OP_LDM else
                 sext16(instruction_word(15 downto 0));
-  decode_jump_target_imm    <= instruction_word(MEMINDEX-1 downto 0);
-  decode_sw_int_vector_addr <= x"00" & "001" & instruction_word(16);  -- 2 + index
-
-  decode_branch_target <= instruction_word(MEMINDEX-1 downto 0) when decode_is_vector_word = '1' else
-                          x"001"                    when ctrl_d.flow_op = FLOW_HW else
-                          decode_sw_int_vector_addr when ctrl_d.flow_op = FLOW_INT else
-                          decode_jump_target_imm;
+  -- D redirect target (12-bit RAM index). The vector word read from memory
+  -- and the Jcc/JMP/CALL immediate are both instruction_word[11:0]; only the
+  -- HW-IRQ (M[1]) and software-INT (M[2+index]) vector addresses are constants.
+  decode_use_special    <= '1' when (decode_is_vector_word = '0' and ctrl_d.flow_op(3 downto 1) = "011") else '0';
+  decode_special_target <= x"001" when ctrl_d.flow_op = FLOW_HW else
+                           x"00" & "001" & instruction_word(16);  -- 2 + index
+  decode_branch_target  <= decode_special_target when decode_use_special = '1' else
+                           instruction_word(MEMINDEX-1 downto 0);
 
   decode_redirect_request <= decode_is_vector_word or decode_flow_redirects;
 
@@ -343,7 +346,7 @@ begin
   decode_operand_b <= regfile_read_data_2 when ctrl_d.reads_operand_b = '1' else decode_aux;
 
   dx1_in <= (
-    control      => to_dx1_ctrl(ctrl_d),
+    control      => dx1_ctrl_d,
     operand_a    => regfile_read_data_1,
     operand_b    => decode_operand_b,
     read_addr_1  => decode_read_addr_1,

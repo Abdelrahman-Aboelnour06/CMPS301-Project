@@ -21,6 +21,7 @@ architecture sim of tb_control is
   signal inject   : std_logic := '0';
   signal ctrl_raw : ctrl_t;
   signal ctrl     : ctrl_t;
+  signal dx1      : dx1_ctrl_t;
 
   constant C_REAL_NOP : ctrl_t := (
     is_real_instruction   => '1',
@@ -78,7 +79,7 @@ architecture sim of tb_control is
 begin
   dut : entity work.control
     port map (opcode => opcode, valid => valid, inject => inject,
-              ctrl_raw => ctrl_raw, ctrl => ctrl);
+              ctrl_raw => ctrl_raw, ctrl => ctrl, dx1 => dx1);
 
   stim : process
     variable errs : natural := 0;
@@ -90,6 +91,7 @@ begin
       wait for 1 ns;
       check(ctrl_raw = EXP(i), "ctrl_raw opcode=" & integer'image(i), errs);
       check(ctrl = EXP(i), "ctrl opcode=" & integer'image(i), errs);
+      check(dx1 = to_dx1_ctrl(ctrl), "dx1 == to_dx1_ctrl opcode=" & integer'image(i), errs);
     end loop;
 
     -- 2. spot checks of key fields and stage conversions
@@ -129,6 +131,7 @@ begin
       check(ctrl_raw = CTRL_NOP, "bubble raw opcode=" & integer'image(i), errs);
       check(ctrl = CTRL_NOP, "bubble opcode=" & integer'image(i), errs);
       check(to_dx1_ctrl(ctrl) = DX1_CTRL_NOP, "bubble dx1", errs);
+      check(dx1 = DX1_CTRL_NOP, "bubble direct dx1", errs);
     end loop;
 
     -- 4. inject -> IRQ micro-op, raw decode untouched
@@ -138,6 +141,7 @@ begin
       wait for 1 ns;
       check(ctrl = EXP_HW, "inject opcode=" & integer'image(i), errs);
       check(ctrl_raw = EXP(i), "inject raw opcode=" & integer'image(i), errs);
+      check(dx1 = to_dx1_ctrl(ctrl), "inject dx1 opcode=" & integer'image(i), errs);
     end loop;
 
     finish_tb("tb_control", errs);

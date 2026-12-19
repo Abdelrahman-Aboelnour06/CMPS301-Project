@@ -2,6 +2,9 @@
 -- control.vhd -- opcode -> decoded minimal control record (ctrl_t).
 --   ctrl_raw : decode of the fetched instruction (bubble if valid = '0').
 --   ctrl     : ctrl_raw, or the hardware-interrupt micro-op when inject='1'.
+--   dx1      : the D->X1 control record (alu op, operand use, x2_op) decoded
+--              directly from the opcode in a single step; always equal to
+--              to_dx1_ctrl(ctrl) (checked in tb_control).
 -- Register-field usage:
 --   port-1 address = Rdst for NOT, INC, SHR, SHL; Rsrc1 otherwise
 --   port-2 address = Rsrc2 (STD base, 2-reg ALU ops)
@@ -17,7 +20,8 @@ entity control is
     valid    : in  std_logic;
     inject   : in  std_logic;
     ctrl_raw : out ctrl_t;
-    ctrl     : out ctrl_t
+    ctrl     : out ctrl_t;
+    dx1      : out dx1_ctrl_t
   );
 end entity control;
 
@@ -124,6 +128,95 @@ begin
     mem_op                => MEM_PUSH,
     wb_op                 => WB_NONE,
     flow_op               => FLOW_HW);
+
+
+  -- D->X1 control record decoded straight from the opcode (one level):
+  -- alu op, operand use and the packed x2_op, without going through the
+  -- intermediate mem_op / wb_op / flow_op fields. Equivalent to
+  -- to_dx1_ctrl(ctrl); the IRQ micro-op (inject) takes priority.
+  process (opcode, valid, inject)
+    variable d : dx1_ctrl_t;
+  begin
+    d := DX1_CTRL_NOP;
+    if inject = '1' then
+      d.alu_operation := ALU_PASSB;
+      d.x2_op         := X2_ISR;
+    elsif valid = '1' then
+      d.x2_op := X2_REAL;
+      case opcode is
+        when OP_NOT | OP_INC | OP_SHR | OP_SHL =>
+          d.alu_operation   := opcode(3 downto 0);
+          d.reads_operand_a := '1';
+          d.x2_op           := X2_WB_ALU;
+        when OP_OUT =>
+          d.reads_operand_a := '1';
+          d.x2_op           := X2_OUT;
+        when OP_IN =>
+          d.alu_operation := ALU_IN;
+          d.x2_op         := X2_WB_ALU;
+        when OP_SETC =>
+          d.alu_operation := ALU_SETC;
+        when OP_MOV =>
+          d.reads_operand_a := '1';
+          d.x2_op           := X2_WB_ALU;
+        when OP_ADD =>
+          d.alu_operation   := ALU_ADD;
+          d.reads_operand_a := '1';
+          d.reads_operand_b := '1';
+          d.x2_op           := X2_WB_ALU;
+        when OP_SUB | OP_AND =>
+          d.alu_operation   := opcode(3 downto 0);
+          d.reads_operand_a := '1';
+          d.reads_operand_b := '1';
+          d.x2_op           := X2_WB_ALU;
+        when OP_CMP =>
+          d.alu_operation   := ALU_SUB;
+          d.reads_operand_a := '1';
+          d.reads_operand_b := '1';
+        when OP_IADD =>
+          d.alu_operation   := ALU_ADD;
+          d.reads_operand_a := '1';
+          d.x2_op           := X2_WB_ALU;
+        when OP_PUSH =>
+          d.reads_operand_a := '1';
+          d.x2_op           := X2_PUSH;
+        when OP_POP =>
+          d.x2_op := X2_POP;
+        when OP_LDM =>
+          d.alu_operation := ALU_PASSB;
+          d.x2_op         := X2_WB_ALU;
+        when OP_LDD =>
+          d.reads_operand_a := '1';
+          d.x2_op           := X2_LDD;
+        when OP_STD =>
+          d.reads_operand_a := '1';
+          d.reads_operand_b := '1';
+          d.x2_op           := X2_STD;
+        when OP_JZ =>
+          d.alu_operation := ALU_PASSB;
+          d.x2_op         := X2_JZ;
+        when OP_JN =>
+          d.alu_operation := ALU_PASSB;
+          d.x2_op         := X2_JN;
+        when OP_JC =>
+          d.alu_operation := ALU_PASSB;
+          d.x2_op         := X2_JC;
+        when OP_CALL =>
+          d.alu_operation := ALU_PASSB;
+          d.x2_op         := X2_PUSH;
+        when OP_RET =>
+          d.x2_op := X2_RET;
+        when OP_RTI =>
+          d.x2_op := X2_RTI;
+        when OP_INT =>
+          d.alu_operation := ALU_PASSB;
+          d.x2_op         := X2_ISR;
+        when others =>
+          null;  -- NOP, SWAP, HLT, JMP, undefined: real, no X2/M/W effect
+      end case;
+    end if;
+    dx1 <= d;
+  end process;
 
   ctrl_raw <= raw;
   ctrl     <= hw when inject = '1' else raw;

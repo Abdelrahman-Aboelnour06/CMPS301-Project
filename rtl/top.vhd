@@ -266,7 +266,10 @@ begin
 
   decode_read_addr_1  <= rename_map(to_integer(unsigned(f_rdst))) when ctrl_d.read_port_1_uses_rdst = '1'
                     else rename_map(to_integer(unsigned(f_rs1)));
-  decode_read_addr_2  <= rename_map(to_integer(unsigned(f_rs2)));
+  -- LDD reads its base register (Rsrc field) on port 2, so that LDD and STD
+  -- both deliver the base in operand B (no base mux in X2).
+  decode_read_addr_2  <= rename_map(to_integer(unsigned(f_rs1))) when opcode = OP_LDD
+                    else rename_map(to_integer(unsigned(f_rs2)));
   decode_write_addr_1 <= rename_map(to_integer(unsigned(f_rdst)));
 
   -- FLOW_JZ..FLOW_HW ("0001".."0111") all redirect in D and pass current_pc on aux
@@ -444,8 +447,7 @@ begin
   -- =========================================================================
   -- 4. EXECUTE-2 STAGE (X2) & X2/M PIPELINE REGISTER
   -- =========================================================================
-  execute2_base_12     <= x1_x2_reg.base_b when x1_x2_reg.control = X2_STD
-                          else x1_x2_reg.result_1(MEMINDEX-1 downto 0);
+  execute2_base_12     <= x1_x2_reg.base_b;
 
   u_addr_adder : entity work.addr_adder
     port map (

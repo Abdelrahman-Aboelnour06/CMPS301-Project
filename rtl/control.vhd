@@ -84,7 +84,7 @@ begin
           c.alu_operation := ALU_PASSB;
           c.wb_op         := WB_REG;
         when OP_LDD =>
-          c.reads_operand_a := '1';
+          c.reads_operand_b := '1';      -- base register is read on port 2
           c.mem_op          := MEM_LDD;
           c.wb_op           := WB_REG;
         when OP_STD =>
@@ -186,7 +186,7 @@ begin
           d.alu_operation := ALU_PASSB;
           d.x2_op         := X2_WB_ALU;
         when OP_LDD =>
-          d.reads_operand_a := '1';
+          d.reads_operand_b := '1';
           d.x2_op           := X2_LDD;
         when OP_STD =>
           d.reads_operand_a := '1';

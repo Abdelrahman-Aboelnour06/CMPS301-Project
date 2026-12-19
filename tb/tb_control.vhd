@@ -54,7 +54,7 @@ architecture sim of tb_control is
     32 => (is_real_instruction => '1', alu_operation => ALU_PASSA, reads_operand_a => '1', reads_operand_b => '0', read_port_1_uses_rdst => '0', mem_op => MEM_PUSH, wb_op => WB_NONE, flow_op => FLOW_NONE),
     33 => (is_real_instruction => '1', alu_operation => ALU_PASSA, reads_operand_a => '0', reads_operand_b => '0', read_port_1_uses_rdst => '0', mem_op => MEM_POP,  wb_op => WB_REG,  flow_op => FLOW_NONE),
     34 => (is_real_instruction => '1', alu_operation => ALU_PASSB, reads_operand_a => '0', reads_operand_b => '0', read_port_1_uses_rdst => '0', mem_op => MEM_NONE, wb_op => WB_REG,  flow_op => FLOW_NONE),
-    35 => (is_real_instruction => '1', alu_operation => ALU_PASSA, reads_operand_a => '1', reads_operand_b => '0', read_port_1_uses_rdst => '0', mem_op => MEM_LDD,  wb_op => WB_REG,  flow_op => FLOW_NONE),
+    35 => (is_real_instruction => '1', alu_operation => ALU_PASSA, reads_operand_a => '0', reads_operand_b => '1', read_port_1_uses_rdst => '0', mem_op => MEM_LDD,  wb_op => WB_REG,  flow_op => FLOW_NONE),
     36 => (is_real_instruction => '1', alu_operation => ALU_PASSA, reads_operand_a => '1', reads_operand_b => '1', read_port_1_uses_rdst => '0', mem_op => MEM_STD,  wb_op => WB_NONE, flow_op => FLOW_NONE),
     48 => (is_real_instruction => '1', alu_operation => ALU_PASSA, reads_operand_a => '0', reads_operand_b => '0', read_port_1_uses_rdst => '0', mem_op => MEM_NONE, wb_op => WB_NONE, flow_op => FLOW_JMP),
     49 => (is_real_instruction => '1', alu_operation => ALU_PASSB, reads_operand_a => '0', reads_operand_b => '0', read_port_1_uses_rdst => '0', mem_op => MEM_NONE, wb_op => WB_NONE, flow_op => FLOW_JZ),

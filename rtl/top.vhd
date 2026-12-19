@@ -70,17 +70,14 @@ architecture rtl of top is
   signal ctrl_d                    : ctrl_t := CTRL_NOP;
   signal dx1_ctrl_d                : dx1_ctrl_t := DX1_CTRL_NOP;
   signal decode_read_addr_1        : raddr_t := "000";
-  signal decode_fwd_sel_a          : std_logic_vector(1 downto 0) := "00";
-  signal decode_fwd_sel_b          : std_logic_vector(1 downto 0) := "00";
-  signal d_fwd_x2_we1              : std_logic := '0';
-  signal d_fwd_m_we1               : std_logic := '0';
-  signal d_fwd_w_we1               : std_logic := '0';
   signal decode_read_addr_2        : raddr_t := "000";
   signal decode_write_addr_1       : raddr_t := "000";
   signal rename_map                : rename_map_t := RENAME_MAP_RESET;
   signal decode_flow_redirects     : std_logic := '0';
   signal decode_operand_b          : word_t := WORD_ZERO;
-  signal decode_aux                : word_t := WORD_ZERO;
+  signal decode_aux                : imm17_t := (others => '0');
+  signal x1_imm_ext                : word_t := WORD_ZERO;
+  signal x1_rf_b                   : word_t := WORD_ZERO;
   signal decode_special_target     : maddr_t := MADDR_ZERO;
   signal decode_use_special        : std_logic := '0';
   signal decode_branch_target      : maddr_t := MADDR_ZERO;
@@ -280,9 +277,9 @@ begin
   -- FLOW_JZ..FLOW_HW ("0001".."0111") all redirect in D and pass current_pc on aux
   decode_flow_redirects <= '1' when (ctrl_d.flow_op(3) = '0' and ctrl_d.flow_op /= FLOW_NONE) else '0';
 
-  decode_aux <= current_pc                            when decode_flow_redirects = '1' else
-                zext16(instruction_word(15 downto 0)) when opcode = OP_LDM else
-                sext16(instruction_word(15 downto 0));
+  decode_aux <= "00000" & current_pc(MEMINDEX-1 downto 0) when decode_flow_redirects = '1' else
+                '0' & instruction_word(15 downto 0)       when opcode = OP_LDM else
+                instruction_word(15) & instruction_word(15 downto 0);
   -- D redirect target (12-bit RAM index). The vector word read from memory
   -- and the Jcc/JMP/CALL immediate are both instruction_word[11:0]; only the
   -- HW-IRQ (M[1]) and software-INT (M[2+index]) vector addresses are constants.
@@ -300,8 +297,8 @@ begin
     port map (
       clk      => clk,
       reset    => reset,
-      ra1      => decode_read_addr_1,
-      ra2      => decode_read_addr_2,
+      ra1      => d_x1_reg.read_addr_1,
+      ra2      => d_x1_reg.read_addr_2,
       rd1      => regfile_read_data_1,
       rd2      => regfile_read_data_2,
       wa1      => m_w_reg.write_addr_1,
@@ -351,16 +348,13 @@ begin
       dx1_flush      => dx1_flush,
       pc_en          => pc_enable_normal);
 
-  decode_operand_b <= regfile_read_data_2 when ctrl_d.reads_operand_b = '1' else decode_aux;
 
   dx1_in <= (
     control      => dx1_ctrl_d,
-    operand_a    => regfile_read_data_1,
-    operand_b    => decode_operand_b,
-    fwd_sel_a    => decode_fwd_sel_a,
-    fwd_sel_b    => decode_fwd_sel_b,
+    read_addr_1  => decode_read_addr_1,
+    read_addr_2  => decode_read_addr_2,
     write_addr_1 => decode_write_addr_1,
-    offset       => instruction_word(MEMINDEX-1 downto 0));
+    imm          => decode_aux);
 
   u_d_x1 : entity work.d_x1
     port map (
@@ -378,53 +372,34 @@ begin
   m_fwd_we1  <= '1' when (x2_m_reg.control = M_WB_ALU or x2_m_reg.control = M_WB_LOAD) else '0';
   m_is_load  <= '1' when x2_m_reg.control = M_WB_LOAD else '0';
 
-  -- Forward selects are decided in D, one cycle early: the X1/X2/M stages
-  -- never stall, so whatever is in X1/X2/M now is in X2/M/W next cycle.
-  d_fwd_x2_we1 <= '1' when d_x1_reg.control.x2_op = X2_WB_ALU else '0';
-  d_fwd_m_we1  <= '1' when (to_m_op(x1_x2_reg.control) = M_WB_ALU or
-                            to_m_op(x1_x2_reg.control) = M_WB_LOAD) else '0';
-  d_fwd_w_we1  <= '1' when to_w_op(x2_m_reg.control) = W_REG else '0';
+  x1_imm_ext <= (WIDTH-1 downto 16 => d_x1_reg.imm(16)) & d_x1_reg.imm(15 downto 0);
+  x1_rf_b    <= regfile_read_data_2 when d_x1_reg.control.reads_operand_b = '1' else x1_imm_ext;
 
-  u_forward_sel : entity work.forward_unit
+  u_forward : entity work.forward_unit
     port map (
-      ra1     => decode_read_addr_1,
-      ra2     => decode_read_addr_2,
-      use_a   => ctrl_d.reads_operand_a,
-      use_b   => ctrl_d.reads_operand_b,
-      rf_a    => WORD_ZERO,
-      rf_b    => WORD_ZERO,
-      x2_we1  => d_fwd_x2_we1,
-      x2_wa1  => d_x1_reg.write_addr_1,
-      x2_res1 => WORD_ZERO,
-      m_we1   => d_fwd_m_we1,
-      m_wa1   => x1_x2_reg.write_addr_1,
-      m_res1  => WORD_ZERO,
-      w_we1   => d_fwd_w_we1,
-      w_wa1   => x2_m_reg.write_addr_1,
-      w_res1  => WORD_ZERO,
-      fa      => open,
-      fb      => open,
-      sel_a   => decode_fwd_sel_a,
-      sel_b   => decode_fwd_sel_b);
-
-  -- X1 operand muxes driven by the registered selects
-  with d_x1_reg.fwd_sel_a select forwarded_operand_a <=
-    x1_x2_reg.result_1  when "01",
-    memory_stage_result when "10",
-    m_w_reg.result_1    when "11",
-    d_x1_reg.operand_a  when others;
-  with d_x1_reg.fwd_sel_b select forwarded_operand_b <=
-    x1_x2_reg.result_1  when "01",
-    memory_stage_result when "10",
-    m_w_reg.result_1    when "11",
-    d_x1_reg.operand_b  when others;
+      ra1     => d_x1_reg.read_addr_1,
+      ra2     => d_x1_reg.read_addr_2,
+      use_a   => d_x1_reg.control.reads_operand_a,
+      use_b   => d_x1_reg.control.reads_operand_b,
+      rf_a    => regfile_read_data_1,
+      rf_b    => x1_rf_b,
+      x2_we1  => x2_fwd_we1,
+      x2_wa1  => x1_x2_reg.write_addr_1,
+      x2_res1 => x1_x2_reg.result_1,
+      m_we1   => m_fwd_we1,
+      m_wa1   => x2_m_reg.write_addr_1,
+      m_res1  => memory_stage_result,
+      fa      => forwarded_operand_a,
+      fb      => forwarded_operand_b,
+      sel_a   => open,
+      sel_b   => open);
 
   u_alu : entity work.alu
     port map (
       a       => forwarded_operand_a,
       b       => forwarded_operand_b,
       in_port => in_port,
-      shamt   => d_x1_reg.offset(4 downto 0),
+      shamt   => d_x1_reg.imm(4 downto 0),
       op      => d_x1_reg.control.alu_operation,
       y       => alu_y,
       z       => alu_z,
@@ -456,7 +431,7 @@ begin
     control      => d_x1_reg.control.x2_op,
     result_1     => alu_y,
     base_b       => forwarded_operand_b(MEMINDEX-1 downto 0),
-    offset       => d_x1_reg.offset,
+    offset       => d_x1_reg.imm(MEMINDEX-1 downto 0),
     write_addr_1 => d_x1_reg.write_addr_1);
 
   u_x1_x2 : entity work.x1_x2

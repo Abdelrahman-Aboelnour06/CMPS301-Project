@@ -41,7 +41,6 @@ begin
       rf_a => rf_a, rf_b => rf_b,
       x2_we1 => x2_we1, x2_wa1 => x2_wa1, x2_res1 => x2_res1,
       m_we1 => m_we1, m_wa1 => m_wa1, m_res1 => m_res1,
-      w_we1 => w_we1, w_wa1 => w_wa1, w_res1 => w_res1,
       fa => fa, fb => fb, sel_a => sel_a, sel_b => sel_b);
 
   stim : process
@@ -77,25 +76,15 @@ begin
     check_eq(sel_b, "10", "sel_b M", errs);
     clear;
 
-    -- single source W (distance 3)
-    w_we1 <= '1'; w_wa1 <= r(1);
-    wait for 1 ns;
-    check_eq(fa, x"44440001", "W -> A", errs);
-    check_eq(sel_a, "11", "sel_a W", errs);
-    clear;
-
-    -- priority: all three write R1 -> X2 wins, then M, then W
+    -- priority: X2 and M both write R1 -> X2 wins (W is covered by the
+    -- falling-edge register-file write, not by forwarding)
     x2_we1 <= '1'; x2_wa1 <= r(1);
     m_we1  <= '1'; m_wa1  <= r(1);
-    w_we1  <= '1'; w_wa1  <= r(1);
     wait for 1 ns;
     check_eq(fa, x"22220001", "prio X2", errs);
     x2_we1 <= '0';
     wait for 1 ns;
-    check_eq(fa, x"33330001", "prio M over W", errs);
-    m_we1 <= '0';
-    wait for 1 ns;
-    check_eq(fa, x"44440001", "prio W", errs);
+    check_eq(fa, x"33330001", "M when X2 does not match", errs);
     clear;
 
     -- use_a / use_b = '0' disables forwarding
@@ -107,17 +96,17 @@ begin
     clear;
 
     -- write enable low with matching address: no forward
-    x2_wa1 <= r(1); m_wa1 <= r(1); w_wa1 <= r(1);
+    x2_wa1 <= r(1); m_wa1 <= r(1);
     wait for 1 ns;
     check_eq(fa, x"AAAA0000", "we=0 no forward", errs);
 
     -- register boundaries R0 and R7
     ra1 <= r(0); ra2 <= r(7);
     x2_we1 <= '1'; x2_wa1 <= r(0);
-    w_we1  <= '1'; w_wa1  <= r(7);
+    m_we1  <= '1'; m_wa1  <= r(7);
     wait for 1 ns;
     check_eq(fa, x"22220001", "R0 forward", errs);
-    check_eq(fb, x"44440001", "R7 forward", errs);
+    check_eq(fb, x"33330001", "R7 forward", errs);
     clear;
 
     finish_tb("tb_forward_unit", errs);

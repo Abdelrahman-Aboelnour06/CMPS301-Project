@@ -221,24 +221,21 @@ package cpu_pkg is
     is_valid            => '0',
     is_interrupt_vector => '0');
 
+  subtype imm17_t is std_logic_vector(16 downto 0);  -- ext bit & imm16 (or PC)
   type d_x1_t is record
     control      : dx1_ctrl_t;
-    operand_a    : word_t;
-    operand_b    : word_t;
-    fwd_sel_a    : std_logic_vector(1 downto 0);  -- forward select, computed in D
-    fwd_sel_b    : std_logic_vector(1 downto 0);
+    read_addr_1  : raddr_t;
+    read_addr_2  : raddr_t;
     write_addr_1 : raddr_t;
-    offset       : maddr_t;
+    imm          : imm17_t;
   end record;
 
   constant D_X1_NOP : d_x1_t := (
     control      => DX1_CTRL_NOP,
-    operand_a    => WORD_ZERO,
-    operand_b    => WORD_ZERO,
-    fwd_sel_a    => "00",
-    fwd_sel_b    => "00",
+    read_addr_1  => "000",
+    read_addr_2  => "000",
     write_addr_1 => "000",
-    offset       => MADDR_ZERO);
+    imm          => (others => '0'));
 
   -- STD base and LDD/STD offset only index 4K-word RAM (-40 FFs).
   type x1_x2_t is record

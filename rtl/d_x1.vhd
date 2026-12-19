@@ -20,12 +20,10 @@ end entity d_x1;
 
 architecture rtl of d_x1 is
   signal ctrl_r : dx1_ctrl_t := DX1_CTRL_NOP;
-  signal opa_r  : word_t     := WORD_ZERO;
-  signal opb_r  : word_t     := WORD_ZERO;
-  signal sa_r   : std_logic_vector(1 downto 0) := "00";
-  signal sb_r   : std_logic_vector(1 downto 0) := "00";
+  signal ra1_r  : raddr_t    := "000";
+  signal ra2_r  : raddr_t    := "000";
   signal wa1_r  : raddr_t    := "000";
-  signal off_r  : maddr_t    := MADDR_ZERO;
+  signal imm_r  : imm17_t    := (others => '0');
 begin
   process (clk)
   begin
@@ -37,22 +35,18 @@ begin
       end if;
 
       if en = '1' then
-        opa_r <= d_in.operand_a;
-        opb_r <= d_in.operand_b;
-        sa_r  <= d_in.fwd_sel_a;
-        sb_r  <= d_in.fwd_sel_b;
+        ra1_r <= d_in.read_addr_1;
+        ra2_r <= d_in.read_addr_2;
         wa1_r <= d_in.write_addr_1;
-        off_r <= d_in.offset;
+        imm_r <= d_in.imm;
       end if;
     end if;
   end process;
 
   d_out <= (
     control      => ctrl_r,
-    operand_a    => opa_r,
-    operand_b    => opb_r,
-    fwd_sel_a    => sa_r,
-    fwd_sel_b    => sb_r,
+    read_addr_1  => ra1_r,
+    read_addr_2  => ra2_r,
     write_addr_1 => wa1_r,
-    offset       => off_r);
+    imm          => imm_r);
 end architecture rtl;

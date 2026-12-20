@@ -1,6 +1,6 @@
 -------------------------------------------------------------------------------
--- alu.vhd -- X1 ALU: one 32-bit adder, one 33-bit logic-only barrel shifter
--- (SHL via bit reversal, no DSP blocks), and an output mux.
+-- alu.vhd -- X1 ALU: one 32-bit adder, one right funnel shifter for both
+-- shift directions (no DSP blocks), and an output mux.
 -- The adder computes F0(a,b) + F1(b) + cin, so it also does AND and the
 -- pass-throughs: F0 and F1 fit in the LUTs in front of the carry chain, and no
 -- separate logic unit is needed. NOT is a + 0 inverted in the output mux.
@@ -43,15 +43,6 @@ end entity alu;
 
 architecture rtl of alu is
 
-  function reverse(v : unsigned(WIDTH-1 downto 0)) return unsigned is
-    variable r : unsigned(WIDTH-1 downto 0);
-  begin
-    for i in 0 to WIDTH-1 loop
-      r(i) := v(WIDTH-1-i);
-    end loop;
-    return r;
-  end function;
-
   signal y_i : word_t;
 
 begin
@@ -65,12 +56,13 @@ begin
     variable add_r   : word_t;
     variable shift_r : word_t;
     variable r       : word_t;
-    variable x       : unsigned(WIDTH-1 downto 0);
-    variable sh33    : unsigned(WIDTH downto 0);
-    variable sh      : unsigned(WIDTH-1 downto 0);
+    variable ks      : std_logic_vector(4 downto 0);
+    variable f       : std_logic_vector(64 downto 0);
+    variable g       : std_logic_vector(48 downto 0);
+    variable h       : std_logic_vector(36 downto 0);
+    variable q       : std_logic_vector(33 downto 0);
     variable cc      : std_logic;
     variable cvv     : std_logic;
-    variable k       : natural range 0 to 31;
   begin
     -- 1. Adder: f0 + f1 + cin
     --   ADD, PASSB : a + b            SUB : a + not b + 1
@@ -95,20 +87,40 @@ begin
     s34   := ('0' & unsigned(f0) & cin) + ('0' & unsigned(f1) & cin);
     add_r := std_logic_vector(s34(WIDTH downto 1));
 
-    -- 2. Single 33-bit barrel shifter: SHR / SHL
-    k := to_integer(unsigned(shamt));
+    -- 2. Funnel shifter: both directions are a right shift of a 65-bit word.
+    --   SHR s : 0 & a, shifted right by s
+    --   SHL s : a & 0, shifted right by 32-s = 1 + (31-s); 31-s = not s, and
+    --           the extra 1 is wired into the position of a
+    --   q(32:1) is the result. One extra bit on each side keeps the last bit
+    --   shifted out: q(0) for SHR, q(33) for SHL (the other one is always 0).
+    f := (others => '0');
     if op = ALU_SHL then
-      x := reverse(unsigned(a));
+      ks := not shamt;
+      f(63 downto 32) := a;
     else
-      x := unsigned(a);
+      ks := shamt;
+      f(32 downto 1) := a;
     end if;
-    sh33 := shift_right(x & '0', k);
-    sh   := sh33(WIDTH downto 1);
-    if op = ALU_SHL then
-      shift_r := std_logic_vector(reverse(sh));
-    else
-      shift_r := std_logic_vector(sh);
-    end if;
+    for i in g'range loop                      -- by 16
+      if ks(4) = '1' then g(i) := f(i+16); else g(i) := f(i); end if;
+    end loop;
+    for i in h'range loop                      -- by 0, 4, 8, 12
+      case ks(3 downto 2) is
+        when "00"   => h(i) := g(i);
+        when "01"   => h(i) := g(i+4);
+        when "10"   => h(i) := g(i+8);
+        when others => h(i) := g(i+12);
+      end case;
+    end loop;
+    for i in q'range loop                      -- by 0, 1, 2, 3
+      case ks(1 downto 0) is
+        when "00"   => q(i) := h(i);
+        when "01"   => q(i) := h(i+1);
+        when "10"   => q(i) := h(i+2);
+        when others => q(i) := h(i+3);
+      end case;
+    end loop;
+    shift_r := q(32 downto 1);
 
     -- 3. Output mux (sum, inverted sum, shifter, IN.PORT) + carry selection
     cc  := '0';
@@ -120,8 +132,8 @@ begin
         cvv := '1';
       when ALU_SHL | ALU_SHR =>
         r := shift_r;
-        if k > 0 then
-          cc  := sh33(0);
+        if shamt /= "00000" then
+          cc  := q(0) or q(33);
           cvv := '1';
         end if;
       when ALU_IN =>

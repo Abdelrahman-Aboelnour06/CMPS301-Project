@@ -1,15 +1,3 @@
--------------------------------------------------------------------------------
--- control.vhd -- opcode -> decoded minimal control record (ctrl_t).
---   ctrl_raw : decode of the fetched instruction (bubble if valid = '0').
---   ctrl     : ctrl_raw, or the hardware-interrupt micro-op when inject='1'.
---   dx1      : the D->X1 control record (alu op, operand use, x2_op) decoded
---              directly from the opcode in a single step; always equal to
---              to_dx1_ctrl(ctrl) (checked in tb_control).
--- Register-field usage:
---   port-1 address = Rsrc1 (the assembler repeats Rdst there for NOT, INC, SHR, SHL)
---   port-2 address = Rsrc2 (LDD/STD base, 2-reg ALU ops)
--- Undefined opcodes decode as NOP.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

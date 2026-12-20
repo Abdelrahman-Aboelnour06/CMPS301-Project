@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- d_x1.vhd -- D/X1 pipeline register (95 FFs: 10 control + 85 datapath).
--- reset / flush clear ONLY ctrl_r (has priority over en); datapath FFs update
--- strictly on en = '1' with no reset or flush gating.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

@@ -1,13 +1,3 @@
--------------------------------------------------------------------------------
--- branch_predictor.vhd -- 2-bit dynamic predictor (bonus).
--- 2**IDX saturating counters, indexed by the low PC bits. The target is the
--- instruction's own immediate, so no target buffer is needed (Q&A 43). The
--- table is read while the jump leaves the instruction memory and updated when
--- the jump resolves in X2. Counters start at "10" (weakly taken), i.e. with the
--- static predictor's answer.
--- Instantiated only when top's generic DYNAMIC_PREDICTION is true; with the
--- generic false (the ranked build) it does not exist.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

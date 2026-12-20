@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- tb_data_mem.vhd -- directed self-checking testbench for data_mem.vhd
--- INIT image, Port-A / Port-B reads, Port-B write (plain read on Port B),
--- mixed-port same-address read/write (old data, no bypass), Port-A enable hold,
--- simultaneous independent accesses, boundary addresses 0 and 4095.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

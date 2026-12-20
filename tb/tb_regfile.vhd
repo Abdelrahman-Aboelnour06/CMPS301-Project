@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- tb_regfile.vhd -- directed self-checking testbench for regfile.vhd
--- Reset, writes to all 8 registers, both read ports, write enable, and
--- falling-edge write: a value written in the first half of a cycle is visible
--- to a read in the second half of the same cycle (no bypass logic).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

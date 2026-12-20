@@ -1,10 +1,3 @@
--------------------------------------------------------------------------------
--- reset_fsm.vhd -- boot sequencer (1-FF boot_busy).
---   On reset = '1', PC = 0 is presented to RAM Port A and IF/D is marked as a
---   valid vector word ('1', '1'). boot_busy = '1' holds PC = 0 and IF/D for one
---   cycle after reset release while registered Port A reads M[0], then drops
---   to '0' so D's vector redirect loads PC <- M[0].
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 

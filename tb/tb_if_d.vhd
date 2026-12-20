@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_if_d.vhd -- directed self-checking testbench for if_d.vhd
--- Reset forces (1,1) boot vector (beating flush and hold), hold, capture,
--- flush (squash) and flush priority over hold, is_vec propagation and clearing.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

@@ -1,11 +1,3 @@
--------------------------------------------------------------------------------
--- pc.vhd -- 32-bit program counter register.
---   PC <- fetch + inc, where "fetch" is the address on the instruction-memory
---   port (pc_mux) and inc = '1' when the word read there is consumed. Holding
---   the PC is "+0", so the register needs no clock enable.
--- The PC is the address of the next word that has not been fetched yet.
--- Synchronous active-high reset to 0 (the reset FSM then reads M[0]).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

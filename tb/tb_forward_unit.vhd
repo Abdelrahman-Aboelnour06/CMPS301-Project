@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- tb_forward_unit.vhd -- directed self-checking testbench for forward_unit
--- No hazard, each single source (X2, M, W), priority when several stages
--- write the same register (youngest wins), use_a/use_b gating, and
--- register 0 / register 7 boundaries.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

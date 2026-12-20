@@ -1,12 +1,3 @@
--------------------------------------------------------------------------------
--- branch_check.vhd -- X2 resolution of JZ / JN / JC.
--- predicted = what D assumed: '0' = not taken (static, the ranked build) or the
---   dynamic predictor's answer. mispredict = taken xor predicted.
---   cond "01" -> Z, "10" -> N, "11" -> C, "00" -> not a Jcc (never mispredicts).
---   * if TAKEN    : mispredict = '1' flushes IF/D, D/X1 and X1/X2, reloads the PC
---                   with the jump target, and clr_mask clears the tested flag.
---   * if NOT taken: nothing to do.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

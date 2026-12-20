@@ -1,11 +1,3 @@
--------------------------------------------------------------------------------
--- forward_unit.vhd -- 4-way forwarding muxes for the two X1 operands.
--- Sources, highest priority first (youngest producer wins):
---   "01" X1/X2 register (instruction now in X2): x2_res1
---   "10" M stage (X2/M result_1 or RAM q_b)    : m_res1
---   "11" M/W   register (instruction now in W) : w_res1
---   "00" no match: value read from the register file in D (or preloaded aux).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

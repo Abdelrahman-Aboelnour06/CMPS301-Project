@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_x1_x2.vhd -- directed self-checking testbench for x1_x2.vhd
--- Reset, capture, hold, flush -> bubble (clears control only, holds datapath
--- when en = 0), flush priority over en.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

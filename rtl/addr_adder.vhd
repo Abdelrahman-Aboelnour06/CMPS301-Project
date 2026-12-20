@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- addr_adder.vhd -- X2 effective-address adder for LDD / STD.
---   ea = base + offset, modulo 2^12: the RAM index is only 12 bits, so the
---   adder is 12 bits wide (the upper address bits never reach the RAM).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

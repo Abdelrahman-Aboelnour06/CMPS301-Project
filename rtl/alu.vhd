@@ -1,26 +1,3 @@
--------------------------------------------------------------------------------
--- alu.vhd -- X1 ALU: one 32-bit adder, one right funnel shifter for both
--- shift directions (no DSP blocks), and an output mux.
--- The adder computes F0(a,b) + F1(b) + cin, so it also does AND and the
--- pass-throughs: F0 and F1 fit in the LUTs in front of the carry chain, and no
--- separate logic unit is needed. NOT is a + 0 inverted in the output mux.
--- PASSB is a + b: operand a must be 0 (D clears it when no register is read).
---
---   op         y                 z  n  c                     cv
---   PASSA      a                 *  *  -                     0
---   NOT        not a             *  *  -                     0
---   INC        a + 1             *  *  carry out             1
---   SUB        a - b             *  *  borrow (a < b, unsig) 1
---   AND        a and b           *  *  -                     0
---   ADD        a + b             *  *  carry out             1
---   SHR        a >> s (logical)  *  *  last bit out a(s-1)   1 if s/=0
---   SHL        a << s            *  *  last bit out a(32-s)  1 if s/=0
---   PASSB      b  (a must be 0)  *  *  -                     0
---   SETC       a                 *  *  1                     1
---   IN         in_port           *  *  -                     0
--- z = (y = 0), n = y(31). cv = '1' means c is meaningful (C is updated).
--- s = shamt = Imm[4:0].
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

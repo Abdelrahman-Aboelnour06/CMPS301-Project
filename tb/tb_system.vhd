@@ -1,19 +1,3 @@
--------------------------------------------------------------------------------
--- tb_system.vhd -- system test: run an assembled program from a .mem file
--- to HLT and compare the final architectural state with a golden file.
---
--- Generics (override with ghdl -gNAME=VALUE or vsim -gNAME=VALUE):
---   MEM_FILE    : program image (.mem format, see README.md)
---   GOLDEN_FILE : expected state, lines "NAME HEX" with NAME in
---                 R0..R7, SP, CCR, OUT, PC (any subset; '#' = comment)
---   IN_VALUE    : constant value driven on IN.PORT (hex string, 8 digits)
---   IRQ_CYCLE   : cycle (after reset release) of a one-cycle INTR.IN pulse;
---                 a negative value disables the pulse
---   MAX_CYCLES  : timeout
---   HALT_IRQ_RESET : TA test T07: after the first HLT pulse INTR.IN once (it must be
---                 ignored), reset, run again, and check the final state of that second run
---   Golden keys also accept Mxxx (hex address): the memory word at that address
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

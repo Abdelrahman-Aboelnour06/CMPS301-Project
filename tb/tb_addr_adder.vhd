@@ -1,7 +1,3 @@
--------------------------------------------------------------------------------
--- tb_addr_adder.vhd -- directed self-checking testbench for addr_adder.vhd
--- Positive / negative / zero offsets, 32-bit wrap-around, 12-bit boundary.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

@@ -1,11 +1,3 @@
--------------------------------------------------------------------------------
--- tb_control.vhd -- directed self-checking testbench for control.vhd
--- All 64 opcode values (28 defined, 36 undefined -> NOP) are decoded with
--- valid = '1' and compared field-by-field (record equality) against an
--- independent expected table; valid = '0' must give CTRL_NOP; inject = '1'
--- must give the IRQ micro-op on ctrl while ctrl_raw stays the plain decode.
--- Also checks stage-packing helpers (to_dx1_ctrl, to_m_op, to_w_op, alu_updates_zn).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

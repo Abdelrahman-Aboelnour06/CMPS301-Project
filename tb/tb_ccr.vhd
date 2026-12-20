@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- tb_ccr.vhd -- directed self-checking testbench for ccr.vhd
--- Reset, Z/N write without C, C write without Z/N, flush gating (both write
--- enables low), shadow save (INT), restore (RTI) with priority over a
--- simultaneous flag write, reserved bit 3 always 0.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

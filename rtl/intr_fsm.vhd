@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- intr_fsm.vhd -- Latch the one-cycle IRQ pulse, drain the pipeline, then
--- issue the interrupt micro-op. Nested interrupts are not supported (not
--- required by the project): there is no in-ISR tracking and no edge detector,
--- INTR.IN is a one-cycle pulse that is latched as pending (TA Q&A 17, 24, 25).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

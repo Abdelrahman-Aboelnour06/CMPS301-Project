@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_sp_unit.vhd -- directed self-checking testbench for sp_unit.vhd
--- Reset value 4095, post-decrement push address, pre-increment pop address,
--- idle hold, push/pop sequence, 12-bit adder wrap (0 -> 0xFFF), SP register upper bits stay 0, dec priority.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

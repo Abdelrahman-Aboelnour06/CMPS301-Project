@@ -1,12 +1,3 @@
--------------------------------------------------------------------------------
--- if_d.vhd -- IF/D pipeline register.
--- The instruction word itself is the registered Port-A output of the RAM
--- (held by the Port-A clock enable); this register carries its side-band:
---   valid  : the word is a real fetched word (0 = squashed / bubble)
---   is_vec : the word is an interrupt/INT vector, not an instruction
--- reset forces (valid='1', is_vec='1') so D's vector redirect boots PC <- M[0].
--- flush has priority over en (hold).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

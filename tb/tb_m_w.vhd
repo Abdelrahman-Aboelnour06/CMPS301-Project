@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_m_w.vhd -- directed self-checking testbench for m_w.vhd
--- Reset, capture of every field, hold (en = 0), flush -> bubble, flush
--- priority over hold, boundary data values.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

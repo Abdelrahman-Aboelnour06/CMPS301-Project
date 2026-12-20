@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_branch_check.vhd -- directed self-checking testbench for branch_check
--- Every condition (COND_NONE="00", Z="01", N="10", C="11") against every flag
--- combination, clr_mask on taken Jcc, and reserved CCR bit 3 ignored.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

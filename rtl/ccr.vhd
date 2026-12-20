@@ -1,10 +1,3 @@
--------------------------------------------------------------------------------
--- ccr.vhd -- 4-bit condition-code register + shadow register (INT/RTI).
---   bit 0 = Z, bit 1 = N, bit 2 = C, bit 3 reserved (always 0).
---   zn_we / c_we : write Z,N / C from the X1 ALU (already gated by flush).
---   save         : shadow <- CCR (INT or hardware-IRQ micro-op in X2).
---   restore      : CCR <- shadow (RTI in W). Has priority over zn_we/c_we.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

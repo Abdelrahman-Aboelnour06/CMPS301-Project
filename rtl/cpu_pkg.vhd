@@ -1,10 +1,3 @@
--------------------------------------------------------------------------------
--- cpu_pkg.vhd
--- Global parameters, types, opcodes, ALU operation codes, merged control
--- encodings, and stage-minimized pipeline register records for the CMPS 301
--- six-stage pipelined processor.
--- Language: VHDL-93 (also compiles as VHDL-2008).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

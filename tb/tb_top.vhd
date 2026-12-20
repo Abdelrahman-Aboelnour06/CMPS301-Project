@@ -1,11 +1,3 @@
--------------------------------------------------------------------------------
--- tb_top.vhd -- full-pipeline smoke test (no external files).
--- A fixed 10-instruction program (forwarding at distance 1 and 2, SWAP,
--- PUSH/POP, AND, INC, HLT) is placed in memory through the PROG generic,
--- the core is reset, run until HLT drains, and R0..R7, SP, CCR, PC and
--- OUT.PORT are compared with the expected values. Also checks that no
--- observable output carries 'U'/'X'.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

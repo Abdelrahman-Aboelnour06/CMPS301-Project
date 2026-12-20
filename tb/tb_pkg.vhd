@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- tb_pkg.vhd -- shared testbench helpers (VHDL-2008).
---   enc       : instruction encoder (assembler helper)
---   check*    : self-checking assertions that also count errors
---   finish_tb : prints "PASS <name>" and calls std.env.finish
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

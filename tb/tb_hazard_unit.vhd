@@ -1,11 +1,3 @@
--------------------------------------------------------------------------------
--- tb_hazard_unit.vhd -- directed self-checking testbench for hazard_unit.vhd
--- Load-use at distance 1 (stall) and distance 2 (no stall), via port A and
--- port B, POP and LDD, RET not a GPR load, stall suppressed by mispredict,
--- D redirect and its suppression, RET/RTI fetch-hold in D/X1/X2 and the
--- M-stage redirect, SWAP / HLT waiting for a conditional jump in X1, HLT and
--- its flush, boot control, reset.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

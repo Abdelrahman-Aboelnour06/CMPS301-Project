@@ -1,21 +1,3 @@
--------------------------------------------------------------------------------
--- hazard_unit.vhd -- pipeline control: stalls, flush, RET/RTI wait, HLT.
---
---   stall      : D keeps its instruction for one cycle, D/X1 gets a bubble:
---                  * load-use: D reads a register that the LDD/POP in X1 writes
---                    (afterwards the value is forwarded from M);
---                  * SWAP or HLT in D while a conditional jump is in X1. Both
---                    change state in D (rename map, halted), so they wait until
---                    the jump is resolved. All other instructions have no effect
---                    before X2 and are simply flushed.
---                Suppressed by a mispredict.
---   d_redirect : JMP / CALL / INT / IRQ micro-op /
---                vector word in D supplies the fetch address.
---   w_load     : RET or RTI in M supplies the fetch address.
---   fetch_ok   : the word at the fetch address is consumed this cycle. Low on a
---                stall, at boot, after HLT, and while a RET/RTI is in D, X1 or X2.
---   dx1_flush  : bubble into D/X1 (stall or mispredict).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

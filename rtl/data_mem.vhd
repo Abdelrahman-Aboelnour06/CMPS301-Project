@@ -1,21 +1,3 @@
--------------------------------------------------------------------------------
--- data_mem.vhd -- unified 4096 x 32 true dual-port RAM (M10K-inferrable).
---
---   Port A : read-only instruction fetch, with clock enable en_a.
---   Port B : load / store from the M stage. Address, data and write enable
---            are driven by the X2 stage and captured by the RAM input
---            registers at the X2->M clock edge; q_b is valid during M.
---
--- Read-during-write behaviour:
---   * Port B: plain read; during a write q_b returns the OLD word.
---   * Mixed port: if Port A reads the address Port B writes in the same
---     cycle, q_a returns the OLD data (no bypass logic). Writing into the
---     code space is not supported (TA Q&A: not tested), so a fetch never
---     needs to observe a same-cycle store to the address it is reading.
---
--- Initial contents: generic INIT (simulation; MEM_ZERO by default) and the
--- Quartus ram_init_file attribute "program.mif" (synthesis).
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

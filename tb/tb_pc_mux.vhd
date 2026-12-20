@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_pc_mux.vhd -- directed self-checking testbench for pc_mux.vhd
--- Exhaustive over the 8 select combinations: priority W > X2 > D >
--- sequential.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

@@ -1,12 +1,3 @@
--------------------------------------------------------------------------------
--- sp_unit.vhd -- 32-bit stack pointer register (X2), single shared 12-bit adder
---   (the RAM index is 12 bits, so the adder and address output are 12 bits;
---   the SP register stays 32 bits, upper 20 bits are always 0).
---   reset : SP <- 4095
---   dec   : push uses addr = SP, then SP <- SP-1 (post-decrement).
---   inc   : pop uses addr = SP+1 and updates SP to SP+1 (pre-increment).
---   dec has priority if both are asserted.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

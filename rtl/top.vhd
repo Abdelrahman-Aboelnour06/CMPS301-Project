@@ -1,18 +1,3 @@
--------------------------------------------------------------------------------
--- top.vhd -- CMPS 301 six-stage pipelined processor, top-level integrator.
---
---   F  : PC or a redirect target drives RAM Port A (a taken jump has no bubble);
---        registered RAM output = D-stage instruction.
---   D  : decode, rename_map lookup, regfile read,
---        JMP/CALL/INT/vector redirect, Jcc predicted not taken, IRQ injection.
---   X1 : X2/M/W forwarding muxes, ALU, CCR update,
---        IN.PORT sample.
---   X2 : LDD/STD address adder, SP read/update, Jcc resolution, flush.
---   M  : RAM Port B access (inputs registered at the X2->M edge), PC load for RET/RTI.
---   W  : register-file write, OUT.PORT write, CCR restore for RTI.
---
--- Generic PROG gives the initial memory image in simulation.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

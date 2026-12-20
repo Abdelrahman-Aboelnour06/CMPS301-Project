@@ -1,19 +1,3 @@
--------------------------------------------------------------------------------
--- tb_hazards.vhd -- integration test of the hazard machinery (no external
--- files). Independent cores run these programs in parallel:
---   loaduse : load-use at distance 1 (LDD->ADD, POP->INC, LDD->STD data)
---             and distance 2 (LDD, NOP, ADD); store/load forwarding
---   branch  : JZ loop with 1 taken exit + not-taken passes, JC/JN
---             taken, three taken Jcc in a row, SETC + JC
---   callint : CALL/RET, INT 0 / INT 1 with CCR shadow restore, SWAP
---             forwarding, SWAP Rx,Rx, SHL/SHR, IN/OUT, NOT
---   irq     : two one-cycle INTR.IN pulses during a JZ/JMP loop: injection gating
---             (Jcc in flight), ISR with PUSH/POP/flags, RTI CCR restore
---   drain   : IRQ handler sees every already-fetched INC before RTI
---   irqmiss : IRQ during a taken JC (resolved in X2) resumes at the jump target
--- Final registers, SP, CCR, OUT.PORT and PC are compared with values
--- obtained from the ISA semantics.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

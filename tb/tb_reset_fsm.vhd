@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- tb_reset_fsm.vhd -- directed self-checking testbench for reset_fsm.vhd
--- boot_busy = '1' while reset is high (any duration) and for 1 cycle after
--- reset deasserts, then clears on the first rising edge with reset = '0';
--- reset re-asserted from idle and during the 1-cycle busy window.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.tb_pkg.all;

@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_alu.vhd -- directed self-checking testbench for alu.vhd
--- Covers every ALU operation, zero/negative/max/min operands, carry out,
--- borrow, shift by 0/1/31 and the "last bit out" carry of both shifts.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

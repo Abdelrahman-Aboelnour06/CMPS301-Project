@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- x2_m.vhd -- X2/M pipeline register (38 FFs: 3 control + 35 datapath).
--- reset / flush clear ONLY ctrl_r (has priority over en); datapath FFs update
--- strictly on en = '1' with no reset or flush gating.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

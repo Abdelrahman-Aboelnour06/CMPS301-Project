@@ -1,9 +1,3 @@
--------------------------------------------------------------------------------
--- tb_instr_mem.vhd -- directed self-checking testbench for instr_mem.vhd
--- Checked alone (address truncation PC[11:0], enable = not hold, data
--- pass-through) and together with data_mem Port A to show a real fetch,
--- the hold behaviour on a stall, and the 4095 / 4096-wrap boundaries.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

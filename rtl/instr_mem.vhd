@@ -1,16 +1,3 @@
--------------------------------------------------------------------------------
--- instr_mem.vhd -- instruction-fetch (Port A) view of the unified memory.
---
--- The CMPS 301 machine is Von Neumann: one 4096 x 32 true dual-port M10K
--- array (data_mem.vhd) holds code and data. Port A of that array is the
--- read-only fetch port. This wrapper:
---   * converts the 32-bit PC into the 12-bit word index (PC[11:0]),
---   * drives the Port-A clock enable (deasserted on a load-use stall so the
---     registered RAM output -- the instruction word seen by D -- is held),
---   * returns the registered Port-A data as the D-stage instruction word.
--- The memory is initialised from a .mif in Quartus (ram_init_file attribute
--- in data_mem.vhd) and from the INIT generic in simulation.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

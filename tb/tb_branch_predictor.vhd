@@ -1,7 +1,3 @@
--------------------------------------------------------------------------------
--- tb_branch_predictor.vhd -- branch_predictor: all counter transitions,
--- reset value, independence of the 16 entries.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

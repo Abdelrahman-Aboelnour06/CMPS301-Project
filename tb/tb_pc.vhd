@@ -1,8 +1,3 @@
--------------------------------------------------------------------------------
--- tb_pc.vhd -- directed self-checking testbench for pc.vhd
--- Reset value and priority, PC <- fetch + inc, hold (+0), 12-bit wrap, upper
--- PC bits stay 0, sequential counting.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

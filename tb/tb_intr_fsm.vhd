@@ -1,7 +1,3 @@
--------------------------------------------------------------------------------
--- tb_intr_fsm.vhd -- directed self-checking testbench for intr_fsm.vhd
--- Check IRQ edge capture, pipeline draining, ISR deferral and reset.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use work.cpu_pkg.all;

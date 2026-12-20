@@ -1,13 +1,3 @@
--------------------------------------------------------------------------------
--- regfile.vhd -- 8 x 32 flip-flop register file.
---   * two asynchronous read ports, no bypass logic,
---   * one write port clocked on the FALLING edge: the W-stage result is
---     written in the first half of the cycle and read by D in the second
---     half (classic write-first-half / read-second-half register file),
---   * synchronous reset (also on the falling edge) clears all registers.
--- SWAP exchanges logical-to-physical mappings in Decode (top.vhd).
--- Implemented in logic (ramstyle "logic"), never in M10K blocks.
--------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

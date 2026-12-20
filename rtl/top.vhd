@@ -4,7 +4,7 @@
 --   F  : PC or a redirect target drives RAM Port A (a taken jump has no bubble);
 --        registered RAM output = D-stage instruction.
 --   D  : decode, rename_map lookup, regfile read (with W->D write-through),
---        JMP/CALL/INT/vector redirect, Jcc predicted not taken, IRQ injection,
+--        JMP/CALL/INT/vector redirect, Jcc predicted (not taken, or by the bonus predictor), IRQ injection,
 --        IN.PORT sample, shift mask and rotate amount.
 --   X1 : X2/M/W forwarding muxes, rotator + one-carry-chain ALU,
 --        CCR update.
@@ -21,7 +21,10 @@ use work.cpu_pkg.all;
 
 entity top is
   generic (
-    PROG : mem_t := MEM_ZERO
+    PROG               : mem_t   := MEM_ZERO;
+    -- false: every Jcc is predicted not taken (the ranked build).
+    -- true : 2-bit dynamic predictor (bonus); a Jcc predicted taken redirects in D.
+    DYNAMIC_PREDICTION : boolean := false
   );
   port (
     clk      : in  std_logic;
@@ -79,6 +82,9 @@ architecture rtl of top is
   signal rename_map                : rename_map_t := RENAME_MAP_RESET;
   signal decode_flow_redirects     : std_logic := '0';
   signal decode_is_jcc             : std_logic;
+  signal decode_predict_taken      : std_logic := '0';
+  signal decode_fetch_pc           : std_logic := '0';
+  signal x2_predicted              : std_logic := '0';
   signal decode_operand_b          : word_t := WORD_ZERO;
   signal decode_aux                : word_t := WORD_ZERO;
   signal decode_is_in              : std_logic := '0';
@@ -132,6 +138,7 @@ architecture rtl of top is
   signal execute2_mem_write      : std_logic := '0';
   signal x2_branch_cond          : std_logic_vector(1 downto 0) := COND_NONE;
   signal mispredict              : std_logic := '0';
+  signal branch_taken            : std_logic := '0';
 
   -- ------------------------------------------------------------ X2/M Bus
   signal x2m_in   : x2_m_t := X2_M_NOP;
@@ -274,9 +281,46 @@ begin
   -- FLOW_JZ..FLOW_HW ("0001".."0111") all redirect in D and pass current_pc on aux
   decode_flow_redirects <= '1' when (ctrl_d.flow_op(3) = '0' and ctrl_d.flow_op /= FLOW_NONE) else '0';
 
-  -- A Jcc is predicted NOT taken: fetch continues, and its target rides on
-  -- aux (through the ALU) so X2 can redirect to it when the jump is taken.
+  -- A Jcc that is predicted NOT taken lets fetch continue, and its target rides
+  -- on aux (through the ALU) so X2 can redirect to it when the jump is taken.
+  -- One predicted taken redirects in D like JMP, and carries the fall-through
+  -- PC on aux instead, for X2 to return to when the prediction was wrong.
   decode_is_jcc <= '1' when (ctrl_d.flow_op = FLOW_JZ or ctrl_d.flow_op = FLOW_JN or ctrl_d.flow_op = FLOW_JC) else '0';
+
+  static_bp : if not DYNAMIC_PREDICTION generate
+    decode_predict_taken <= '0';
+    x2_predicted         <= '0';
+  end generate;
+
+  dynamic_bp : if DYNAMIC_PREDICTION generate
+    constant BHT_IDX : positive := 4;                    -- 16 two-bit counters
+    signal p1, p2    : std_logic := '0';
+    signal i1, i2    : std_logic_vector(BHT_IDX-1 downto 0) := (others => '0');
+    signal upd       : std_logic;
+    signal predict_i : std_logic;
+  begin
+    -- Read while the jump is in D, update when it resolves in X2 (the
+    -- prediction and the table index travel with it through X1).
+    upd <= '1' when x2_branch_cond /= COND_NONE else '0';
+    u_bp : entity work.branch_predictor
+      generic map (IDX => BHT_IDX)
+      port map (
+        clk => clk, reset => reset,
+        rd_idx  => current_pc(BHT_IDX-1 downto 0),
+        predict => predict_i,
+        we      => upd,
+        wr_idx  => i2,
+        taken   => branch_taken);
+    decode_predict_taken <= predict_i;
+    process (clk)
+    begin
+      if rising_edge(clk) then
+        p1 <= predict_i;                       p2 <= p1;
+        i1 <= current_pc(BHT_IDX-1 downto 0);  i2 <= i1;
+      end if;
+    end process;
+    x2_predicted <= p2;
+  end generate;
 
   -- Non-register operand B: link PC, jump target, immediate, IN.PORT or shift mask.
   decode_is_in       <= '1' when opcode = OP_IN else '0';
@@ -290,7 +334,7 @@ begin
       pc      => current_pc,
       in_port => in_port,
       imm     => instruction_word(15 downto 0),
-      use_pc  => decode_flow_redirects and not decode_is_jcc,
+      use_pc  => decode_fetch_pc,
       is_in   => decode_is_in,
       is_sh   => decode_is_shift,
       is_inc  => decode_is_inc,
@@ -309,7 +353,8 @@ begin
   decode_branch_target  <= decode_special_target when decode_use_special = '1' else
                            instruction_word(MEMINDEX-1 downto 0);
 
-  decode_redirect_request <= decode_is_vector_word or (decode_flow_redirects and not decode_is_jcc);
+  decode_fetch_pc         <= decode_flow_redirects and (decode_predict_taken or not decode_is_jcc);
+  decode_redirect_request <= decode_is_vector_word or decode_fetch_pc;
 
   wb_reg_we <= '1' when m_w_reg.control = W_REG else '0';
 
@@ -531,7 +576,8 @@ begin
     port map (
       cond       => x2_branch_cond,
       ccr        => ccr_val,
-      taken      => open,
+      predicted  => x2_predicted,
+      taken      => branch_taken,
       mispredict => mispredict,
       clr_mask   => ccr_clr);
 

@@ -13,6 +13,7 @@ use work.cpu_pkg.all;
 use work.tb_pkg.all;
 
 entity tb_top is
+  generic (DYNAMIC_PREDICTION : boolean := false);   -- the bonus predictor on / off
 end entity tb_top;
 
 architecture sim of tb_top is
@@ -57,7 +58,7 @@ begin
   end generate;
 
   dut : entity work.top
-    generic map (PROG => prog_smoke)
+    generic map (PROG => prog_smoke, DYNAMIC_PREDICTION => DYNAMIC_PREDICTION)
     port map (clk => clk, reset => reset, intr_in => intr_in, in_port => in_port,
               out_port => out_port, R_values => regs, pc_out => pc_out,
               sp_out => sp_out, ccr_out => ccr_out, halted => halted);

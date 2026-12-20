@@ -21,16 +21,17 @@ MEM      ?= programs/demo.mem
 GOLDEN   ?= programs/demo.golden
 IN       ?= 00000000
 IRQ      ?= -1
+DYN      ?= false      # true: the bonus 2-bit predictor (make DYN=true all)
 
 # analysis order (dependencies first)
 RTL_ORDER := cpu_pkg pc pc_mux data_mem instr_mem if_d regfile control imm_gen rotator alu \
-             ccr addr_adder sp_unit branch_check forward_unit hazard_unit \
+             ccr addr_adder sp_unit branch_check branch_predictor forward_unit hazard_unit \
              reset_fsm intr_fsm d_x1 x1_x2 x2_m m_w top
 RTL_SRC   := $(addprefix rtl/,$(addsuffix .vhd,$(RTL_ORDER)))
 
 # one testbench per RTL module (+ integration benches)
 MODULES   := pc pc_mux instr_mem if_d regfile control hazard_unit d_x1 \
-             forward_unit alu ccr x1_x2 addr_adder sp_unit branch_check x2_m \
+             forward_unit alu ccr x1_x2 addr_adder sp_unit branch_check branch_predictor x2_m \
              data_mem m_w reset_fsm intr_fsm top
 TESTS     := $(MODULES) hazards system
 TB_SRC    := tb/tb_pkg.vhd $(addprefix tb/tb_,$(addsuffix .vhd,$(TESTS)))
@@ -64,10 +65,16 @@ run-%: analyze
 	$(GHDL) -e $(GFLAGS) tb_$*
 	$(GHDL) -r $(GFLAGS) tb_$* $(RUNFLAGS)
 
+# the benches that instantiate top take the predictor generic
+run-top run-hazards: run-%: analyze
+	$(GHDL) -e $(GFLAGS) tb_$*
+	$(GHDL) -r $(GFLAGS) tb_$* $(RUNFLAGS) -gDYNAMIC_PREDICTION=$(DYN)
+
 run-system: analyze
 	$(GHDL) -e $(GFLAGS) tb_system
 	$(GHDL) -r $(GFLAGS) tb_system $(RUNFLAGS) -gMEM_FILE=$(MEM) \
-		-gGOLDEN_FILE=$(GOLDEN) -gIN_VALUE=$(IN) -gIRQ_CYCLE=$(IRQ)
+		-gGOLDEN_FILE=$(GOLDEN) -gIN_VALUE=$(IN) -gIRQ_CYCLE=$(IRQ) \
+		-gDYNAMIC_PREDICTION=$(DYN)
 
 $(TESTS): %: run-%
 

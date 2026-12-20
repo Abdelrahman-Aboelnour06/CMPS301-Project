@@ -9,8 +9,9 @@
 --                    the jump is resolved. All other instructions have no effect
 --                    before X2 and are simply flushed.
 --                Suppressed by a mispredict.
---   d_redirect : JMP / CALL / INT / IRQ micro-op /
---                vector word in D supplies the fetch address.
+--   d_redirect : JMP / CALL / INT / IRQ micro-op / vector word, and a Jcc
+--                predicted taken (dynamic predictor only), in D supplies the
+--                fetch address.
 --   w_load     : RET or RTI in M supplies the fetch address.
 --   fetch_ok   : the word at the fetch address is consumed this cycle. Low on a
 --                stall, at boot, after HLT, and while a RET/RTI is in D, X1 or X2.

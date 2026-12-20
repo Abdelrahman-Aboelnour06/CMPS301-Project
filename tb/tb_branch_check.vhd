@@ -18,9 +18,10 @@ architecture sim of tb_branch_check is
   signal taken      : std_logic;
   signal mispredict : std_logic;
   signal clr_mask   : std_logic_vector(2 downto 0);
+  signal predicted  : std_logic := '0';
 begin
   dut : entity work.branch_check
-    port map (cond => cond, ccr => ccr,
+    port map (cond => cond, ccr => ccr, predicted => predicted,
               taken => taken, mispredict => mispredict, clr_mask => clr_mask);
 
   stim : process
@@ -67,6 +68,21 @@ begin
     wait for 1 ns;
     check_sl(mispredict, '0', "bit3 ignored", errs);
     check_eq(clr_mask, "000", "bit3 clr_mask", errs);
+    -- predicted taken: mispredict = not taken (clr_mask does not depend on it)
+    predicted <= '1';
+    for cd in 1 to 3 loop
+      for fl in 0 to 7 loop
+        cond <= std_logic_vector(to_unsigned(cd, 2));
+        ccr  <= '0' & std_logic_vector(to_unsigned(fl, 3));
+        wait for 1 ns;
+        check_sl(mispredict, not taken, "predicted taken: mispredict = not taken cond=" &
+                 integer'image(cd) & " flags=" & integer'image(fl), errs);
+      end loop;
+    end loop;
+    predicted <= '0';
+    cond <= "00"; wait for 1 ns;
+    predicted <= '1'; wait for 1 ns;
+    check_sl(mispredict, '0', "no Jcc never mispredicts", errs);
     finish_tb("tb_branch_check", errs);
     wait;
   end process;

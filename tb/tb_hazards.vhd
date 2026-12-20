@@ -21,6 +21,7 @@ use work.cpu_pkg.all;
 use work.tb_pkg.all;
 
 entity tb_hazards is
+  generic (DYNAMIC_PREDICTION : boolean := false);   -- the bonus predictor on / off
 end entity tb_hazards;
 
 architecture sim of tb_hazards is
@@ -197,7 +198,7 @@ begin
 
   cores : for k in 0 to NCORE-1 generate
     dut : entity work.top
-      generic map (PROG => PROGS(k))
+      generic map (PROG => PROGS(k), DYNAMIC_PREDICTION => DYNAMIC_PREDICTION)
       port map (clk => clk, reset => reset, intr_in => intr(k),
                 in_port => INPUT(k), out_port => out_port(k),
                 R_values => regs(k), pc_out => pc_out(k), sp_out => sp_out(k),

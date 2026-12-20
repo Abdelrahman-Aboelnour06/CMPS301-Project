@@ -67,6 +67,9 @@ vcom {*}$VCOM_OPTS sp_unit.vhd
 echo "Compiling branch_check.vhd ..."
 vcom {*}$VCOM_OPTS branch_check.vhd
 
+echo "Compiling branch_predictor.vhd ..."
+vcom {*}$VCOM_OPTS branch_predictor.vhd
+
 echo "Compiling data_mem.vhd ..."
 vcom {*}$VCOM_OPTS data_mem.vhd
 

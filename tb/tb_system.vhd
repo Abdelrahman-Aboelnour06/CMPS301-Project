@@ -24,7 +24,8 @@ entity tb_system is
     GOLDEN_FILE : string  := "programs/demo.golden";
     IN_VALUE    : string  := "00000000";
     IRQ_CYCLE   : integer := -1;
-    MAX_CYCLES  : natural := 200000
+    MAX_CYCLES  : natural := 200000;
+    DYNAMIC_PREDICTION : boolean := false   -- the bonus predictor on / off
   );
 end entity tb_system;
 
@@ -126,7 +127,7 @@ begin
   end generate;
 
   dut : entity work.top
-    generic map (PROG => PROG)
+    generic map (PROG => PROG, DYNAMIC_PREDICTION => DYNAMIC_PREDICTION)
     port map (clk => clk, reset => reset, intr_in => intr_in, in_port => in_port,
               out_port => out_port, R_values => regs, pc_out => pc_out,
               sp_out => sp_out, ccr_out => ccr_out, halted => halted);

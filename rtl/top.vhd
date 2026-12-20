@@ -31,10 +31,6 @@ entity top is
     intr_in  : in  std_logic;
     in_port  : in  std_logic_vector(31 downto 0);
     out_port : out std_logic_vector(31 downto 0);
-    R_values : out reg_array_t;
-    pc_out   : out std_logic_vector(31 downto 0);
-    sp_out   : out std_logic_vector(31 downto 0);
-    ccr_out  : out std_logic_vector(3 downto 0);
     halted   : out std_logic
   );
 end entity top;
@@ -609,13 +605,9 @@ begin
   end process;
 
   out_port <= out_r;
-  R_values <= regs;
   r_logical_view : for i in 0 to NREGS-1 generate
     r_logical(i) <= regs(to_integer(unsigned(rename_map(i))));
   end generate;
-  pc_out   <= current_pc;
-  sp_out   <= stack_pointer_value;
-  ccr_out  <= ccr_val;
   halted   <= halted_i;
 
 end architecture rtl;

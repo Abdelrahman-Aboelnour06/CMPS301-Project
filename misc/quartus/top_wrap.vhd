@@ -9,8 +9,8 @@
 --              away).
 --   out_port : XOR-reduced to one pin (so OUT.PORT and everything behind it
 --              is kept).
---   R_values, pc_out, sp_out, ccr_out are left open: they are only
---              observation copies of nets the processor itself uses.
+--   top has only clk, reset, intr_in, in_port, out_port and halted (68 pins),
+--   so it also fits the chip's 288 user I/O pins without this wrapper.
 -- Cost of the wrapper: 32 registers and about 7 ALMs, the same for every
 -- version of the design. In the entity report read the row of the "top"
 -- instance, or subtract the wrapper's own row.
@@ -54,10 +54,6 @@ begin
       intr_in  => intr_in,
       in_port  => in_sr,
       out_port => out_port,
-      R_values => open,
-      pc_out   => open,
-      sp_out   => open,
-      ccr_out  => open,
       halted   => halted_i);
 
   process (out_port)

@@ -136,8 +136,14 @@ begin
   dut : entity work.top
     generic map (PROG => PROG, DYNAMIC_PREDICTION => DYNAMIC_PREDICTION)
     port map (clk => clk, reset => reset, intr_in => intr_in, in_port => in_port,
-              out_port => out_port, R_values => regs, pc_out => pc_out,
-              sp_out => sp_out, ccr_out => ccr_out, halted => halted);
+              out_port => out_port, halted => halted);
+
+  -- observation signals inside top (no longer ports, so top fits the FPGA's pins)
+  regs    <= << signal dut.regs : reg_array_t >>;
+  pc_out  <= << signal dut.current_pc : word_t >>;
+  sp_out  <= << signal dut.stack_pointer_value : word_t >>;
+  ccr_out <= << signal dut.ccr_val : std_logic_vector(3 downto 0) >>;
+
 
   process (clk)
   begin

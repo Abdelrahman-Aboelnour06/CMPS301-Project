@@ -201,8 +201,11 @@ begin
       generic map (PROG => PROGS(k), DYNAMIC_PREDICTION => DYNAMIC_PREDICTION)
       port map (clk => clk, reset => reset, intr_in => intr(k),
                 in_port => INPUT(k), out_port => out_port(k),
-                R_values => regs(k), pc_out => pc_out(k), sp_out => sp_out(k),
-                ccr_out => ccr_out(k), halted => halted(k));
+                halted => halted(k));
+    regs(k)    <= << signal dut.regs : reg_array_t >>;
+    pc_out(k)  <= << signal dut.current_pc : word_t >>;
+    sp_out(k)  <= << signal dut.stack_pointer_value : word_t >>;
+    ccr_out(k) <= << signal dut.ccr_val : std_logic_vector(3 downto 0) >>;
     rmaps(k) <= << signal dut.rename_map : rename_map_t >>;
   end generate;
 

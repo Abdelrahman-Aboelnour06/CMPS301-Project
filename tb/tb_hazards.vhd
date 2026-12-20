@@ -221,7 +221,7 @@ begin
   intr(3) <= '1' when cycle = 30 or cycle = 120 else '0';
 
   -- The IRQ sampling edge fetches address 22 in both directed programs.
-  intr(4 to 5) <= "11" when cycle = 7 else "00";
+  intr(4 to 5) <= "11" when cycle = 8 else "00";
 
   stim : process
     variable errs : natural := 0;

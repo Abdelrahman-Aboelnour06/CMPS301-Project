@@ -1,20 +1,23 @@
 -------------------------------------------------------------------------------
--- hazard_unit.vhd -- pipeline control: stalls, flush, RET/RTI wait, HLT.
+-- hazard_unit.vhd -- pipeline control: load-use stall, flush generation,
+-- fetch-hold for RET/RTI, HLT, and the next-PC enable.
 --
---   stall      : D keeps its instruction for one cycle, D/X1 gets a bubble:
---                  * load-use: D reads a register that the LDD/POP in X1 writes
---                    (afterwards the value is forwarded from M);
---                  * SWAP or HLT in D while a conditional jump is in X1. Both
---                    change state in D (rename map, halted), so they wait until
---                    the jump is resolved. All other instructions have no effect
---                    before X2 and are simply flushed.
---                Suppressed by a mispredict.
+--   stall      : D instruction reads a register that the GPR load (LDD/POP)
+--                in X1 will write. One bubble; afterwards the value is
+--                forwarded from M (RAM q_b). Suppressed by a mispredict.
 --   d_redirect : JMP / CALL / Jcc (predict taken) / INT / IRQ micro-op /
---                vector word in D supplies the fetch address.
---   w_load     : RET or RTI in M supplies the fetch address.
---   fetch_ok   : the word at the fetch address is consumed this cycle. Low on a
---                stall, at boot, after HLT, and while a RET/RTI is in D, X1 or X2.
+--                vector word in D redirects the PC (unless X2 flushes).
+--   hold       : (internal) RET or RTI anywhere in D, X1, X2, M -> no new
+--                fetch until M loads the PC; squashes IF/D and holds the PC.
+--   halt_stop  : HLT reached D (not flushed) or the core is halted.
+--                Fetch stops forever; older instructions drain. No clock
+--                gating.
+--   ifd_flush  : squash the word being fetched this cycle.
 --   dx1_flush  : bubble into D/X1 (stall or mispredict).
+--                (Note: X1/X2 never needs a mispredict flush because any Jcc
+--                 in X2 already flushed IF/D two cycles earlier, guaranteeing
+--                 X1 already holds a bubble.)
+--   pc_en      : PC register enable.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -31,7 +34,6 @@ entity hazard_unit is
     d_ra1          : in  raddr_t;
     d_ra2          : in  raddr_t;
     d_redirect_req : in  std_logic;
-    d_is_swap      : in  std_logic;
     -- X1..M compact stage ops
     x1_op          : in  x2_op_t;
     x1_wa1         : in  raddr_t;
@@ -44,9 +46,11 @@ entity hazard_unit is
     stall          : out std_logic;
     d_redirect     : out std_logic;
     w_load         : out std_logic;
+    halt_stop      : out std_logic;
     halted         : out std_logic;
+    ifd_flush      : out std_logic;
     dx1_flush      : out std_logic;
-    fetch_ok       : out std_logic
+    pc_en          : out std_logic
   );
 end entity hazard_unit;
 
@@ -60,8 +64,6 @@ architecture rtl of hazard_unit is
   signal hstop_i  : std_logic;
   signal x1_load  : std_logic;
   signal use_hit  : std_logic;
-  signal x1_is_jcc : std_logic;
-  signal jcc_wait  : std_logic;
   signal d_is_ret  : std_logic;
   signal x1_is_ret : std_logic;
   signal x2_is_ret : std_logic;
@@ -72,12 +74,7 @@ begin
   x1_load <= '1' when (x1_op = X2_LDD or x1_op = X2_POP) else '0';
   use_hit <= '1' when ((d_use_a = '1' and d_ra1 = x1_wa1) or
                        (d_use_b = '1' and d_ra2 = x1_wa1)) else '0';
-
-  -- SWAP / HLT behind an unresolved conditional jump
-  x1_is_jcc <= '1' when x1_op(3 downto 2) = "11" else '0';
-  jcc_wait  <= '1' when (x1_is_jcc = '1' and (d_is_swap = '1' or d_flow = FLOW_HLT)) else '0';
-
-  stall_i <= ((x1_load and use_hit) or jcc_wait) and not mispredict;
+  stall_i <= x1_load and use_hit and not mispredict;
 
   redir_i <= d_redirect_req and not mispredict and not boot_busy;
 
@@ -86,9 +83,9 @@ begin
   x2_is_ret <= '1' when (x2_op  = X2_RET   or x2_op  = X2_RTI)   else '0';
   m_is_ret  <= '1' when (m_op   = M_RET    or m_op   = M_RTI)    else '0';
 
-  hold_i   <= d_is_ret or x1_is_ret or x2_is_ret;
+  hold_i   <= d_is_ret or x1_is_ret or x2_is_ret or m_is_ret;
   wload_i  <= m_is_ret;
-  halt_now <= '1' when (d_flow = FLOW_HLT and mispredict = '0' and jcc_wait = '0') else '0';
+  halt_now <= '1' when (d_flow = FLOW_HLT and mispredict = '0') else '0';
   hstop_i  <= halted_r or halt_now;
 
   process (clk)
@@ -105,10 +102,12 @@ begin
   stall      <= stall_i;
   d_redirect <= redir_i;
   w_load     <= wload_i;
+  halt_stop  <= hstop_i;
   halted     <= halted_r;
 
+  ifd_flush <= mispredict or redir_i or hold_i or hstop_i;
   dx1_flush <= stall_i or mispredict;
 
-  -- A mispredict overrides a wrong-path RET/RTI that is holding the fetch.
-  fetch_ok <= mispredict or not (stall_i or hold_i or hstop_i or boot_busy);
+  pc_en <= wload_i or mispredict or redir_i or
+           not (stall_i or hold_i or hstop_i or boot_busy);
 end architecture rtl;

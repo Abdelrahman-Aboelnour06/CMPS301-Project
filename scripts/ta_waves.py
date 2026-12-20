@@ -126,7 +126,6 @@ def main():
         if r.returncode:
             print('%s: ASSEMBLER FAILED\n%s%s' % (short, r.stdout, r.stderr)); continue
         write_golden(d + '/%s.golden' % name, exp)
-        # the HLT the program ends on (success stop): last "HLT" line's address is not needed, run to halted
         subprocess.run([vmap, 'work', lib], cwd=d, check=True, capture_output=True)
         irq = 100 if short == 'T06' else -1
         t07 = 'true' if short == 'T07' else 'false'

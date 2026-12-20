@@ -18,7 +18,7 @@ entity ccr is
     c_in       : in  std_logic;
     zn_we      : in  std_logic;
     c_we       : in  std_logic;
-    clr_mask   : in  std_logic_vector(2 downto 0) := "000"; -- NEW: bit0=Z, bit1=N, bit2=C
+    clr_mask   : in  std_logic_vector(2 downto 0) := "000"; -- bit0=Z, bit1=N, bit2=C
     save       : in  std_logic;
     restore    : in  std_logic;
     ccr_out    : out std_logic_vector(3 downto 0);

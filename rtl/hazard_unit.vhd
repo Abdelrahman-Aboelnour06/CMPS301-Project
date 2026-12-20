@@ -40,7 +40,6 @@ entity hazard_unit is
     -- X2 branch resolution & boot
     mispredict     : in  std_logic;
     boot_busy      : in  std_logic;
-    -- outputs
     stall          : out std_logic;
     d_redirect     : out std_logic;
     w_load         : out std_logic;

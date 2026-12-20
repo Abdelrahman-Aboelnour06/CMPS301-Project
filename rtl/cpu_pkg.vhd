@@ -104,7 +104,7 @@ package cpu_pkg is
   -- -------------------------------------------------------------------------
   -- Mutually exclusive D-stage control field encodings
   -- -------------------------------------------------------------------------
-  -- Memory / stack operation (replaces 6 separate signals)
+  -- Memory / stack operation
   subtype mem_op_t is std_logic_vector(2 downto 0);
   constant MEM_NONE : mem_op_t := "000";
   constant MEM_LDD  : mem_op_t := "001";   -- EA read (base = A)
@@ -112,13 +112,13 @@ package cpu_pkg is
   constant MEM_STD  : mem_op_t := "100";   -- EA write (base = B)
   constant MEM_PUSH : mem_op_t := "101";   -- SP write, SP--
 
-  -- Write-back destination (replaces write_port_1_enable + write_out_port)
+  -- Write-back destination
   subtype wb_op_t is std_logic_vector(1 downto 0);
   constant WB_NONE : wb_op_t := "00";
   constant WB_REG  : wb_op_t := "01";
   constant WB_OUT  : wb_op_t := "10";
 
-  -- Control-flow / system action (replaces 8 separate jump/int/ret/halt/cond fields)
+  -- Control-flow / system action
   -- Codes "0001".."0111" (flow_op(3)='0' and flow_op/=FLOW_NONE) all redirect in D.
   subtype flow_op_t is std_logic_vector(3 downto 0);
   constant FLOW_NONE : flow_op_t := "0000";
@@ -133,7 +133,7 @@ package cpu_pkg is
   constant FLOW_RTI  : flow_op_t := "1001";
   constant FLOW_HLT  : flow_op_t := "1010";
 
-  -- Decoded D-stage control record (8 orthogonal fields, 17 bits)
+  -- Decoded D-stage control record
   type ctrl_t is record
     is_real_instruction   : std_logic;
     alu_operation         : aluop_t;
@@ -238,7 +238,7 @@ package cpu_pkg is
     write_addr_1 => "000",
     offset       => MADDR_ZERO);
 
-  -- STD base and LDD/STD offset only index 4K-word RAM (-40 FFs).
+  -- STD base and LDD/STD offset only index the 4K-word RAM, so they are 12 bits.
   type x1_x2_t is record
     control      : x2_op_t;
     result_1     : word_t;

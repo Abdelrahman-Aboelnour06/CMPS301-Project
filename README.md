@@ -113,7 +113,7 @@ vsim -c "-gMEM_FILE=programs/demo.mem" "-gGOLDEN_FILE=programs/demo.golden" work
 ```
 
 `questa_run.do` adds a useful wave set for `tb_top`/`tb_system`: PC, SP, CCR,
-OUT.PORT, `R_values`, the fetch side band, the stall/mispredict/redirect/
+OUT.PORT, the registers, the fetch side band, the stall/mispredict/redirect/
 interrupt signals, and the forwarding selects. Run Questa from the repository
 root so that the relative `programs/...` paths resolve.
 
@@ -138,10 +138,9 @@ the Quartus project settings above.
 | `intr_in`  | in  | 1            | hardware interrupt request (edge)   |
 | `in_port`  | in  | 32           | IN.PORT                             |
 | `out_port` | out | 32           | OUT.PORT (registered)               |
-| `R_values` | out | 8 × 32       | R0..R7 (`reg_array_t`)              |
-| `pc_out`   | out | 32           | PC                                  |
-| `sp_out`   | out | 32           | SP                                  |
-| `ccr_out`  | out | 4            | CCR (bit0 Z, bit1 N, bit2 C)        |
 | `halted`   | out | 1            | HLT reached (added for testbenches) |
 
 Generic `PROG : mem_t` gives the initial memory image for simulation.
+The registers, PC, SP and CCR are not ports (68 pins in all, so `top` fits the chip's
+user I/O); the testbenches and `scripts/run_test.do` read `regs`, `current_pc`,
+`stack_pointer_value` and `ccr_val` inside `top`.

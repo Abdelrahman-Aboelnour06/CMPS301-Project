@@ -20,7 +20,7 @@ radix -hexadecimal
 # Main signals only
 add wave -position end sim:/top/clk sim:/top/reset sim:/top/intr_in
 add wave -position end sim:/top/in_port sim:/top/out_port
-add wave -position end sim:/top/pc_out sim:/top/sp_out sim:/top/ccr_out
+add wave -position end sim:/top/current_pc sim:/top/stack_pointer_value sim:/top/ccr_val
 add wave -position end -label r0 sim:/top/r_logical(0)
 add wave -position end -label r1 sim:/top/r_logical(1)
 add wave -position end -label r2 sim:/top/r_logical(2)

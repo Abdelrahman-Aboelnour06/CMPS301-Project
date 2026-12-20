@@ -18,7 +18,7 @@ copy "TA test\CPI Test Cases\*.asm" ta_mem\
 # Per test: line 1 = assemble (last argument = value on IN.PORT),
 #           line 2 = run in Questa with waves (arguments: .mem  IN.PORT  normal|irq|halt)
 # To run without a window and print the final registers, SP and CCR instead, use:
-#   vsim -c -do "do scripts/run_test.do ta_mem/T01_alu_flags.mem 00000000 normal; examine -hex sim:/top/r_logical sim:/top/sp_out sim:/top/ccr_out; quit -f"
+#   vsim -c -do "do scripts/run_test.do ta_mem/T01_alu_flags.mem 00000000 normal; examine -hex sim:/top/r_logical sim:/top/stack_pointer_value sim:/top/ccr_val; quit -f"
 
 # ---- C01_cpi_alu_loop ----
 .\asm.exe ta_mem\C01_cpi_alu_loop.asm 00000000
@@ -60,6 +60,6 @@ vsim -do "do scripts/run_test.do ta_mem/T06_hardware_interrupt.mem 00000000 irq"
 .\asm.exe ta_mem\T07_halt_reset.asm 00000000
 vsim -do "do scripts/run_test.do ta_mem/T07_halt_reset.mem 00000000 halt"
 
-# CPI (C01-C03): in the wave window, cycles = (time pc_out first equals 0x300,
+# CPI (C01-C03): in the wave window, cycles = (time current_pc first equals 0x300,
 # the final HLT, minus the time of the first clock edge after reset is released, 30 ns)
 # / 10 ns. Ours: C01 = 712, C02 = 269, C03 = 809.

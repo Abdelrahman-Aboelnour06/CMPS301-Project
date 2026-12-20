@@ -27,9 +27,9 @@ add wave -noupdate -label "Reset"     /tb_system/dut/reset
 add wave -noupdate -label "Interrupt" /tb_system/dut/intr_in
 add wave -noupdate -radix hex -label "IN.port"  /tb_system/dut/in_port
 add wave -noupdate -radix hex -label "Out.port" /tb_system/dut/out_port
-add wave -noupdate -radix hex -label "PC"       /tb_system/dut/pc_out
-add wave -noupdate -radix hex -label "SP"       /tb_system/dut/sp_out
-add wave -noupdate -radix bin -label "Flags(C,N,Z)" /tb_system/dut/ccr_out
+add wave -noupdate -radix hex -label "PC"       /tb_system/dut/current_pc
+add wave -noupdate -radix hex -label "SP"       /tb_system/dut/stack_pointer_value
+add wave -noupdate -radix bin -label "Flags(C,N,Z)" /tb_system/dut/ccr_val
 add wave -noupdate -radix hex -label "R0-R7"    /tb_system/R_logical
 
 run -all

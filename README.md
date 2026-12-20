@@ -1,26 +1,31 @@
 # CMPS 301 — Six-Stage Pipelined Processor (VHDL)
 
 A synthesizable 32-bit, six-stage (F / D / X1 / X2 / M / W) pipelined
-processor for the CMPS 301 ISA, with one directed self-checking testbench per
-RTL module, three integration benches, and a LaTeX specification.
+processor for the CMPS 301 ISA.
 
 ```
-rtl/        RTL, VHDL-93 (cpu_pkg.vhd + 21 modules, top.vhd = integrator)
-tb/         testbenches, VHDL-2008 (tb_pkg.vhd + tb_<module>.vhd,
-            tb_top.vhd, tb_hazards.vhd, tb_system.vhd)
-programs/   demo.mem (assembled demo), demo.golden (expected final state),
-            demo.mif / program.mif (Quartus RAM initialisation)
-scripts/    questa_compile.do, questa_run.do
-doc/        spec.tex, spec.pdf
-Makefile
+rtl/        RTL, VHDL-93 (cpu_pkg.vhd + 15 modules, top.vhd = integrator)
+tb/         self-checking testbenches, VHDL-2008
+verify/     ISA model, randomised co-simulation, CPI comparison (Python + GHDL)
+programs/   assembled programs (.mem), expected final states (.golden), .mif
+quartus/    72-pin wrapper and the area-comparison script
+scripts/    Questa scripts
+docs/       OPTIMIZATION.md: design changes, measurements, open points
+Assembler/  assembler (unchanged)
 ```
+
+| generic of `top`     | default | meaning                                         |
+|----------------------|---------|-------------------------------------------------|
+| `DYNAMIC_PREDICTION` | `false` | `false` = static predict-taken (ranked build), `true` = 2-bit dynamic predictor (bonus) |
+| `USE_DSP_SHIFT`      | `false` | one DSP block in the rotator                    |
+| `RF_FALLING_WRITE`   | `true`  | R0–R7 written mid-W; `false` = rising edge plus a W bypass |
 
 ## 1. Running the tests with GHDL
 
 Requirements: GHDL ≥ 1.0 (mcode, LLVM or GCC back end) and GNU make.
 
 ```sh
-make all          # analyse everything, run all 24 testbenches, exit 0 only if all PASS
+make all          # analyse everything, run all testbenches, exit 0 only if all PASS
 make alu          # one module: runs tb/tb_alu.vhd  (any name from the manifest)
 make top          # full-pipeline smoke test
 make hazards      # load-use / mispredict / CALL-INT / hardware-IRQ programs
@@ -56,11 +61,11 @@ make system MEM=programs/foo.mem GOLDEN=programs/foo.golden IN=00000000 IRQ=-1
 |----------|---------------|-----------------------------------------------------|-----------------------|
 | `MEM`    | `MEM_FILE`    | program image                                       | `programs/demo.mem`   |
 | `GOLDEN` | `GOLDEN_FILE` | expected final state                                | `programs/demo.golden`|
-| `IN`     | `IN_VALUE`    | constant IN.PORT value (8 hex digits)               | `0000ABCD`            |
-| `IRQ`    | `IRQ_CYCLE`   | cycle of a 1-cycle INTR.IN pulse, `-1` = none      | `40`                  |
+| `IN`     | `IN_VALUE`    | constant IN.PORT value (8 hex digits)               | `00000000`            |
+| `IRQ`    | `IRQ_CYCLE`   | cycle of a 1-cycle INTR.IN pulse, `-1` = none      | `-1`                  |
+| `DYNAMIC`| `DYNAMIC`     | `true` = dynamic predictor                          | `false`               |
 
-The bundled golden file assumes the defaults (one interrupt at cycle 40, so
-`R4 = 1`, the ISR's counter).
+The bundled golden file assumes these defaults.
 
 ### .mem format
 
@@ -103,30 +108,29 @@ Operand fields used by each instruction:
 | `JMP/JZ/JN/JC/CALL target`    | imm (zero-extended)                                 |
 | `INT i`                       | index bit 16                                        |
 
-## 3. Questa / ModelSim
+Random co-simulation against the ISA model, and the CPI table:
 
 ```sh
-vsim -c -do "do scripts/questa_compile.do; quit"                 # RTL as -93, TBs as -2008
-vsim -do "do scripts/questa_compile.do; do scripts/questa_run.do tb_top"
-vsim -c "-gMEM_FILE=programs/demo.mem" "-gGOLDEN_FILE=programs/demo.golden" work.tb_system -do "run -all; quit"
+python3 verify/stress.py --irq --batches 50              # random programs + interrupts
+python3 verify/stress.py --sweep --batches 5 --dynamic   # an interrupt at every cycle
+python3 verify/cpi.py                                    # original vs static vs dynamic
 ```
 
-`questa_run.do` adds a useful wave set for `tb_top`/`tb_system`: PC, SP, CCR,
-OUT.PORT, `R_values`, the fetch side band, the stall/mispredict/redirect/
-interrupt signals, and the forwarding selects. Run Questa from the repository
-root so that the relative `programs/...` paths resolve.
+## 3. Questa / ModelSim
 
-## 4. Quartus Prime Lite 16.1 (Cyclone V 5CSEMA5F31C6)
+`vsim -c -do scripts/questa_all.do` runs everything. More commands are in
+`questa_test_commands.txt`; `scripts/ta_wave.do` sets up the demo waveform.
 
-Add `rtl/*.vhd` (VHDL-93) and set `top` as the top-level entity. Copy
-`programs/program.mif` (or your own `.mif`) to the project directory. The
-unified RAM in `data_mem.vhd` carries `ram_init_file = "program.mif"` and
-infers M10K blocks. The register file is forced to logic (`ramstyle "logic"`).
-The mixed-port write-first behaviour needs bypass logic, which Quartus adds
-around the M10K.
+## 4. Quartus Prime Lite (Cyclone V 5CSEMA5F31C6)
 
-The `.xdc` files are legacy Vivado timing constraints. The course build uses
-the Quartus project settings above.
+```
+quartus_sh -t quartus/compare.tcl          # original, static, DSP, dynamic
+quartus_sh -t quartus/compare.tcl sweep    # plus structural variants
+```
+
+For a project of your own: add `rtl/*.vhd` (VHDL-93) and `quartus/top72.vhd`,
+top-level entity `top72`, and copy the program's `.mif` to the project folder
+as `program.mif`.
 
 ## 5. Top-level ports
 
@@ -137,8 +141,8 @@ the Quartus project settings above.
 | `intr_in`  | in  | 1            | hardware interrupt request (edge)   |
 | `in_port`  | in  | 32           | IN.PORT                             |
 | `out_port` | out | 32           | OUT.PORT (registered)               |
-| `R_values` | out | 8 × 32       | R0..R7 (`reg_array_t`)              |
-| `pc_out`   | out | 32           | PC                                  |
+| `R_values` | out | 8 × 32       | R0..R7 (`reg_array_t`), architectural values |
+| `pc_out`   | out | 32           | PC: next address not yet fetched     |
 | `sp_out`   | out | 32           | SP                                  |
 | `ccr_out`  | out | 4            | CCR (bit0 Z, bit1 N, bit2 C)        |
 | `halted`   | out | 1            | HLT reached (added for testbenches) |

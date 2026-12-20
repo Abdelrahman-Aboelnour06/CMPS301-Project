@@ -13,18 +13,18 @@ entity tb_pc_mux is
 end entity tb_pc_mux;
 
 architecture sim of tb_pc_mux is
-  signal pc_plus1    : maddr_t := x"011";
+  signal pc_q    : maddr_t := x"011";
   signal w_target    : maddr_t := x"0AA";
   signal x2_target   : maddr_t := x"022";
   signal d_target    : maddr_t := x"DDD";
   signal sel_w, sel_x2, sel_d : std_logic := '0';
-  signal pc_next     : maddr_t;
+  signal fetch     : maddr_t;
 begin
   dut : entity work.pc_mux
-    port map (pc_plus1 => pc_plus1,
+    port map (pc_q => pc_q,
               w_target => w_target, x2_target => x2_target,
               d_target => d_target, sel_w => sel_w,
-              sel_x2 => sel_x2, sel_d => sel_d, pc_next => pc_next);
+              sel_x2 => sel_x2, sel_d => sel_d, fetch => fetch);
 
   stim : process
     variable errs : natural := 0;
@@ -38,18 +38,18 @@ begin
       if v(2) = '1' then    ev := w_target;
       elsif v(1) = '1' then ev := x2_target;
       elsif v(0) = '1' then ev := d_target;
-      else                  ev := pc_plus1;
+      else                  ev := pc_q;
       end if;
-      check_eq(pc_next, ev, "pc_next sel=" & integer'image(i), errs);
+      check_eq(fetch, ev, "fetch sel=" & integer'image(i), errs);
     end loop;
     -- boundary values pass through unchanged
     sel_w <= '0'; sel_x2 <= '0'; sel_d <= '0';
-    pc_plus1 <= x"000";
+    pc_q <= x"000";
     wait for 1 ns;
-    check_eq(pc_next, x"000", "pc+1 wrapped to 0", errs);
+    check_eq(fetch, x"000", "PC = 0", errs);
     sel_d <= '1'; d_target <= x"FFF";
     wait for 1 ns;
-    check_eq(pc_next, x"FFF", "max 12-bit target", errs);
+    check_eq(fetch, x"FFF", "max 12-bit target", errs);
     finish_tb("tb_pc_mux", errs);
     wait;
   end process;

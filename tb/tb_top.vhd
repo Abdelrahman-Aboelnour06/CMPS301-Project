@@ -77,7 +77,7 @@ begin
     wait until rising_edge(clk);
     wait until rising_edge(clk);
     wait for 1 ns;
-    check_eq(pc_out, x"00000010", "boot: PC <- M[0]", errs);
+    check_eq(pc_out, x"00000011", "boot: M[0] fetched, PC <- M[0] + 1", errs);
 
     while halted /= '1' and cycles < 500 loop
       wait until rising_edge(clk);

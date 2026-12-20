@@ -1,7 +1,8 @@
 -------------------------------------------------------------------------------
 -- top.vhd -- CMPS 301 six-stage pipelined processor, top-level integrator.
 --
---   F  : PC drives RAM Port A; registered RAM output = D-stage instruction.
+--   F  : PC or a redirect target drives RAM Port A (a taken jump has no bubble);
+--        registered RAM output = D-stage instruction.
 --   D  : decode, rename_map lookup, regfile read (with W->D write-through),
 --        JMP/CALL/INT/vector redirect, Jcc predicted taken, IRQ injection.
 --   X1 : X2/M/W forwarding muxes, ALU + 33-bit barrel shifter, CCR update,
@@ -42,18 +43,14 @@ architecture rtl of top is
 
   -- ------------------------------------------------------------ Fetch (F)
   signal current_pc       : word_t := WORD_ZERO;
-  signal pc_plus_1        : maddr_t := MADDR_ZERO;
-  signal next_pc          : maddr_t := MADDR_ZERO;
-  signal pc_write_enable  : std_logic := '0';
-  signal fetch_ram_addr   : maddr_t := (others => '0');
+  signal fetch_addr       : maddr_t := MADDR_ZERO;
+  signal fetch_ok         : std_logic;
+  signal fetch_consume    : std_logic;
   signal fetch_ram_enable : std_logic := '1';
   signal decode_enable    : std_logic;
-  signal ram_fetch_hold   : std_logic;
-  signal pc_enable_normal : std_logic;
   signal fetch_ram_data   : word_t := WORD_ZERO;
   signal instruction_word : word_t := WORD_ZERO;
   signal vec_fetch_next   : std_logic := '0';
-  signal vec_fetch_r      : std_logic := '0';
 
   -- ------------------------------------------------------------ IF/D Bus
   signal ifd_in   : if_d_t := IF_D_NOP;
@@ -67,6 +64,7 @@ architecture rtl of top is
   signal decode_is_real_instr      : std_logic := '0';
   signal decode_is_vector_word     : std_logic := '0';
   signal decode_inject_irq         : std_logic := '0';
+  signal decode_is_swap            : std_logic := '0';
   signal ctrl_d                    : ctrl_t := CTRL_NOP;
   signal dx1_ctrl_d                : dx1_ctrl_t := DX1_CTRL_NOP;
   signal decode_read_addr_1        : raddr_t := "000";
@@ -145,11 +143,8 @@ architecture rtl of top is
   signal stall           : std_logic := '0';
   signal d_redirect      : std_logic := '0';
   signal w_load          : std_logic := '0';
-  signal halt_stop       : std_logic := '0';
   signal halted_i        : std_logic := '0';
-  signal ifd_flush       : std_logic := '0';
   signal dx1_flush       : std_logic := '0';
-  signal irq_front_busy  : std_logic;
   signal irq_drain       : std_logic;
   signal irq_block_fetch : std_logic;
 
@@ -169,66 +164,51 @@ begin
   -- =========================================================================
   u_pc_mux : entity work.pc_mux
     port map (
-      pc_plus1  => pc_plus_1,
+      pc_q      => current_pc(MEMINDEX-1 downto 0),
       w_target  => mem_ram_data(MEMINDEX-1 downto 0),
       x2_target => x1_x2_reg.result_1(MEMINDEX-1 downto 0),
       d_target  => decode_branch_target,
       sel_w     => w_load,
       sel_x2    => mispredict,
       sel_d     => d_redirect,
-      pc_next   => next_pc);
+      fetch     => fetch_addr);
 
   u_pc : entity work.pc
     port map (
-      clk      => clk,
-      reset    => reset,
-      en       => pc_write_enable,
-      pc_next  => next_pc,
-      pc_q     => current_pc,
-      pc_plus1 => pc_plus_1);
+      clk   => clk,
+      reset => reset,
+      inc   => fetch_consume,
+      fetch => fetch_addr,
+      pc_q  => current_pc);
 
-  -- During IRQ drain, keep the next unfetched PC. Older redirects and
-  -- outstanding interrupt-vector reads still complete.
-  irq_front_busy  <= if_d_reg.is_valid or vec_fetch_r;
-  irq_block_fetch <= irq_drain and not vec_fetch_r;
-  ram_fetch_hold  <= stall or irq_block_fetch or halt_stop;
-  decode_enable   <= not stall and not boot_busy;
-  pc_write_enable <= pc_enable_normal and
-                     (not irq_drain or w_load or mispredict or d_redirect);
-
-  -- Fetch port of the unified RAM: PC[11:0] is the word index, the Port-A
-  -- clock enable is dropped while the fetch is held (stall / IRQ drain / HLT),
-  -- and the registered RAM output is the D-stage instruction word.
-  fetch_ram_addr   <= current_pc(MEMINDEX-1 downto 0);
-  fetch_ram_enable <= not ram_fetch_hold;
-  instruction_word <= fetch_ram_data;
-
-  -- Track whether the word being fetched next cycle is an INT/IRQ vector
+  -- The word being fetched is an INT/IRQ vector
   vec_fetch_next <= '1' when (d_redirect = '1' and
                               (ctrl_d.flow_op = FLOW_INT or ctrl_d.flow_op = FLOW_HW))
                     else '0';
 
-  PROC_VEC_FETCH : process (clk)
-  begin
-    if rising_edge(clk) then
-      if reset = '1' then
-        vec_fetch_r <= '0';
-      else
-        vec_fetch_r <= vec_fetch_next;
-      end if;
-    end if;
-  end process;
+  -- During IRQ drain nothing is consumed except an interrupt vector. A redirect
+  -- still reaches the PC (PC <- target + 0), so the PC is the next unfetched
+  -- instruction when the micro-op is injected.
+  irq_block_fetch <= irq_drain and not vec_fetch_next;
+  fetch_consume   <= fetch_ok and not irq_block_fetch;
+
+  -- Fetch port of the unified RAM. The registered RAM output is the D-stage
+  -- instruction word; a stall keeps it with the Port-A clock enable. A word
+  -- that is read but not consumed enters D as invalid.
+  decode_enable    <= not stall and not boot_busy;
+  fetch_ram_enable <= not stall;
+  instruction_word <= fetch_ram_data;
 
   ifd_in <= (
-    is_valid            => not irq_block_fetch,
-    is_interrupt_vector => vec_fetch_r);
+    is_valid            => fetch_consume,
+    is_interrupt_vector => vec_fetch_next);
 
   u_if_d : entity work.if_d
     port map (
       clk   => clk,
       reset => reset,
       en    => decode_enable,
-      flush => ifd_flush,
+      flush => '0',
       d_in  => ifd_in,
       d_out => if_d_reg);
 
@@ -252,6 +232,10 @@ begin
       ctrl     => ctrl_d,
       dx1      => dx1_ctrl_d);
 
+  -- SWAP exchanges two rename-map entries in D. Behind a conditional jump it
+  -- first waits for the jump to be resolved (hazard_unit).
+  decode_is_swap <= '1' when (decode_is_real_instr = '1' and opcode = OP_SWAP) else '0';
+
   PROC_RENAME : process (clk)
     variable idx_dst, idx_src : integer range 0 to 7;
     variable tmp              : raddr_t;
@@ -259,7 +243,7 @@ begin
     if rising_edge(clk) then
       if reset = '1' then
         rename_map <= RENAME_MAP_RESET;
-      elsif decode_is_real_instr = '1' and opcode = OP_SWAP and mispredict = '0' then
+      elsif decode_is_swap = '1' and mispredict = '0' and stall = '0' then
         idx_dst := to_integer(unsigned(f_rdst));
         idx_src := to_integer(unsigned(f_rs1));
         tmp     := rename_map(idx_dst);
@@ -314,7 +298,7 @@ begin
       clk          => clk,
       reset        => reset,
       intr_in      => intr_in,
-      front_busy   => irq_front_busy,
+      front_busy   => if_d_reg.is_valid,
       halted       => halted_i,
       x1_op        => d_x1_reg.control.x2_op,
       x2_op        => x1_x2_reg.control,
@@ -336,6 +320,7 @@ begin
       d_ra1          => decode_read_addr_1,
       d_ra2          => decode_read_addr_2,
       d_redirect_req => decode_redirect_request,
+      d_is_swap      => decode_is_swap,
       x1_op          => d_x1_reg.control.x2_op,
       x1_wa1         => d_x1_reg.write_addr_1,
       x2_op          => x1_x2_reg.control,
@@ -345,11 +330,9 @@ begin
       stall          => stall,
       d_redirect     => d_redirect,
       w_load         => w_load,
-      halt_stop      => halt_stop,
       halted         => halted_i,
-      ifd_flush      => ifd_flush,
       dx1_flush      => dx1_flush,
-      pc_en          => pc_enable_normal);
+      fetch_ok       => fetch_ok);
 
   decode_operand_b <= regfile_read_data_2 when ctrl_d.reads_operand_b = '1' else decode_aux;
 
@@ -432,8 +415,9 @@ begin
       c       => alu_c,
       cv      => alu_cv);
 
-  ccr_zn_we   <= alu_updates_zn(d_x1_reg.control.alu_operation);
-  ccr_c_we    <= alu_cv;
+  -- On a mispredict X1 holds a wrong-path instruction: no flag write.
+  ccr_zn_we   <= alu_updates_zn(d_x1_reg.control.alu_operation) and not mispredict;
+  ccr_c_we    <= alu_cv and not mispredict;
   ccr_save    <= '1' when x1_x2_reg.control = X2_ISR else '0';
   ccr_restore <= '1' when m_w_reg.control  = W_RTI  else '0';
 
@@ -464,7 +448,7 @@ begin
       clk   => clk,
       reset => reset,
       en    => '1',
-      flush => '0',
+      flush => mispredict,
       d_in  => x1x2_in,
       d_out => x1_x2_reg);
 
@@ -514,7 +498,7 @@ begin
       INIT => PROG)
     port map (
       clk    => clk,
-      addr_a => fetch_ram_addr,
+      addr_a => fetch_addr,
       en_a   => fetch_ram_enable,
       q_a    => fetch_ram_data,
       addr_b => execute2_mem_addr_12,

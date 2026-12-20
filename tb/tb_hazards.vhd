@@ -3,14 +3,14 @@
 -- files). Independent cores run these programs in parallel:
 --   loaduse : load-use at distance 1 (LDD->ADD, POP->INC, LDD->STD data)
 --             and distance 2 (LDD, NOP, ADD); store/load forwarding
---   branch  : JZ loop with 2 mispredicts + 1 correct prediction, JC/JN
---             taken, three mispredicted Jcc in a row, SETC + JC
+--   branch  : JZ loop with 1 taken exit + not-taken passes, JC/JN
+--             taken, three taken Jcc in a row, SETC + JC
 --   callint : CALL/RET, INT 0 / INT 1 with CCR shadow restore, SWAP
 --             forwarding, SWAP Rx,Rx, SHL/SHR, IN/OUT, NOT
 --   irq     : two one-cycle INTR.IN pulses during a JZ/JMP loop: injection gating
 --             (Jcc in flight), ISR with PUSH/POP/flags, RTI CCR restore
 --   drain   : IRQ handler sees every already-fetched INC before RTI
---   irqmiss : IRQ during a mispredicted JZ resumes at the fall-through PC
+--   irqmiss : IRQ during a taken JC (resolved in X2) resumes at the jump target
 -- Final registers, SP, CCR, OUT.PORT and PC are compared with values
 -- obtained from the ISA semantics.
 -------------------------------------------------------------------------------
@@ -142,8 +142,9 @@ architecture sim of tb_hazards is
       m(address) := enc(OP_INC);
     end loop;
     if branch_miss then
-      m(22) := enc(OP_JZ, imm => 48);  -- Z is clear. Recover to address 23.
-      m(48) := enc(OP_INC, rd => 2);   -- Wrong-path marker.
+      m(21) := enc(OP_SETC);
+      m(22) := enc(OP_JC, imm => 48);  -- C is set: taken, resolved in X2. Wrong path is 23.
+      m(48) := enc(OP_INC, rd => 2);   -- Target marker.
       m(49) := enc(OP_HLT);
     end if;
     m(24) := enc(OP_HLT);
@@ -174,10 +175,10 @@ architecture sim of tb_hazards is
     (x"00000028", x"00000000", x"00000000", x"00000000",
      x"00000000", x"00000000", x"00000000", x"00000002"),
     (0 => x"00000008", 1 => x"00000007", 3 => x"00000017", others => x"00000000"),
-    (0 => x"00000007", 1 => x"00000006", 3 => x"00000017", others => x"00000000"));
+    (0 => x"00000005", 1 => x"00000005", 2 => x"00000001", 3 => x"00000030", others => x"00000000"));
   constant EXP_CCR : ccr_arr_t  := ("0000", "0000", "0010", "0100", "0000", "0000");
   constant EXP_OUT : word_arr_t := (x"00000000", x"00000000", x"1234ABCD", x"00000028", x"00000000", x"00000000");
-  constant EXP_PC  : word_arr_t := (x"00000019", x"0000001E", x"00000018", x"00000010", x"00000019", x"00000019");
+  constant EXP_PC  : word_arr_t := (x"00000019", x"0000001E", x"00000018", x"00000010", x"00000019", x"00000032");
 
   signal clk      : std_logic := '0';
   signal reset    : std_logic := '1';
@@ -216,9 +217,9 @@ begin
     end if;
   end process;
 
-  -- INTR.IN for the "irq" core: one-cycle pulses at t = 30 and t = 120
+  -- INTR.IN for the "irq" core: one-cycle pulses at t = 30 and t = 60
   -- (the interrupt input is a one-cycle pulse; it is latched as pending).
-  intr(3) <= '1' when cycle = 30 or cycle = 120 else '0';
+  intr(3) <= '1' when cycle = 30 or cycle = 60 else '0';
 
   -- The IRQ sampling edge fetches address 22 in both directed programs.
   intr(4 to 5) <= "11" when cycle = 7 else "00";

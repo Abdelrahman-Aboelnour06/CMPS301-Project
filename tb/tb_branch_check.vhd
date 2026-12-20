@@ -51,7 +51,7 @@ begin
         if cd /= 0 then
           check_sl(taken, f, "taken cond=" & integer'image(cd) &
                    " flags=" & integer'image(fl), errs);
-          check_sl(mispredict, not f, "mispredict cond=" & integer'image(cd) &
+          check_sl(mispredict, f, "mispredict cond=" & integer'image(cd) &
                    " flags=" & integer'image(fl), errs);
         else
           check_sl(taken, '0', "no jcc taken", errs);
@@ -59,13 +59,13 @@ begin
         end if;
         check_eq(clr_mask, exp_mask, "clr_mask cond=" & integer'image(cd) &
                  " flags=" & integer'image(fl), errs);
-        check_sl(taken and mispredict, '0', "exclusive", errs);
+        check_sl(taken xor mispredict, '0', "mispredict = taken", errs);
       end loop;
     end loop;
     -- reserved CCR bit 3 must not influence the result
     cond <= COND_Z; ccr <= "1000";
     wait for 1 ns;
-    check_sl(mispredict, '1', "bit3 ignored", errs);
+    check_sl(mispredict, '0', "bit3 ignored", errs);
     check_eq(clr_mask, "000", "bit3 clr_mask", errs);
     finish_tb("tb_branch_check", errs);
     wait;

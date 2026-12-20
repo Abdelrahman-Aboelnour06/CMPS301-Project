@@ -3,8 +3,8 @@
 -- the cycle in which it is known, so a taken jump has no bubble.
 -- Priority (highest first):
 --   1. M      : RET / RTI, the popped PC
---   2. X2     : Jcc mispredict, saved PC+1
---   3. D      : JMP/CALL/Jcc(predicted)/INT/vector
+--   2. X2     : taken Jcc (predicted not taken), the jump target
+--   3. D      : JMP/CALL/INT/vector
 --   4. PC     : sequential
 -------------------------------------------------------------------------------
 library ieee;

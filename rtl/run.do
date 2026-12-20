@@ -37,12 +37,6 @@ vcom {*}$VCOM_OPTS control.vhd
 echo "Compiling regfile.vhd ..."
 vcom {*}$VCOM_OPTS regfile.vhd
 
-echo "Compiling imm_gen.vhd ..."
-vcom {*}$VCOM_OPTS imm_gen.vhd
-
-echo "Compiling rotator.vhd ..."
-vcom {*}$VCOM_OPTS rotator.vhd
-
 echo "Compiling alu.vhd ..."
 vcom {*}$VCOM_OPTS alu.vhd
 

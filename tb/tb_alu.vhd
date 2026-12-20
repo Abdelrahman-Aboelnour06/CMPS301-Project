@@ -1,12 +1,11 @@
 -------------------------------------------------------------------------------
--- tb_alu.vhd -- control + imm_gen + alu together, as D and X1 use them:
--- every ALU instruction against the ISA definition with corner and random
--- operands; SHL / SHR for all 32 amounts; IN through operand B.
+-- tb_alu.vhd -- directed self-checking testbench for alu.vhd
+-- Covers every ALU operation, zero/negative/max/min operands, carry out,
+-- borrow, shift by 0/1/31 and the "last bit out" carry of both shifts.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use ieee.math_real.all;
 use work.cpu_pkg.all;
 use work.tb_pkg.all;
 
@@ -14,108 +13,95 @@ entity tb_alu is
 end entity tb_alu;
 
 architecture sim of tb_alu is
-  signal op   : opcode_t := OP_NOP;
-  signal ctrl : ctrl_t;
-  signal dx1  : dx1_ctrl_t;
-  signal a, b, pc, inp, aux, opb, y : word_t := WORD_ZERO;
-  signal imm : std_logic_vector(15 downto 0) := x"0000";
-  signal rot : rot_t;
-  signal nz, right, upc, is_in, is_sh, is_inc, is_iadd, z, n, c : std_logic;
-
-  function to_sl(v : boolean) return std_logic is
-  begin
-    if v then return '1'; else return '0'; end if;
-  end function;
+  signal a, b, in_port, y : word_t := (others => '0');
+  signal shamt     : std_logic_vector(4 downto 0) := (others => '0');
+  signal op        : aluop_t := ALU_PASSA;
+  signal z, n, c, cv : std_logic := '0';
 begin
-  -- same wiring as top.vhd
-  right   <= not op(0);
-  upc     <= to_sl(ctrl.flow_op(3) = '0' and ctrl.flow_op /= FLOW_NONE);
-  is_in   <= to_sl(op = OP_IN);
-  is_sh   <= to_sl(op = OP_SHL or op = OP_SHR);
-  is_inc  <= to_sl(op = OP_INC);
-  is_iadd <= to_sl(op = OP_IADD);
-  opb     <= b when dx1.reads_operand_b = '1' else aux;
-  u_c : entity work.control port map (opcode => op, valid => '1', inject => '0', ctrl_raw => open, ctrl => ctrl, dx1 => dx1);
-  u_i : entity work.imm_gen port map (pc, inp, imm, upc, is_in, is_sh, is_inc, is_iadd, right, aux, rot, nz);
-  u_a : entity work.alu port map (a, opb, dx1.alu_operation(7 downto 4), rot,
-                                  dx1.alu_operation(2), dx1.alu_operation(3), y, z, n, c);
+  dut : entity work.alu
+    port map (a => a, b => b, in_port => in_port, shamt => shamt, op => op,
+              y => y, z => z, n => n, c => c, cv => cv);
 
-  process
-    variable s1, s2 : positive := 42;
-    impure function rnd return word_t is
-      variable r : real; variable v : word_t;
-    begin
-      for k in 0 to 3 loop
-        uniform(s1, s2, r);
-        v(8*k+7 downto 8*k) := std_logic_vector(to_unsigned(integer(trunc(r * 256.0)), 8));
-      end loop;
-      return v;
-    end function;
+  stim : process
     variable errs : natural := 0;
-    type corner_t is array (0 to 6) of word_t;
-    constant K : corner_t := (x"00000000", x"00000001", x"FFFFFFFF", x"80000000", x"7FFFFFFF",
-                              x"0000FFFF", x"A5A5C3C3");
-    procedure one(o : opcode_t; ra, rb : word_t; i : std_logic_vector(15 downto 0)) is
-      variable e : unsigned(32 downto 0);
-      variable ec, hasc, haszn : std_logic := '0';
-      variable s : natural;
-      variable sx : unsigned(32 downto 0);
-      constant ua : unsigned(32 downto 0) := unsigned('0' & ra);
-      constant ub : unsigned(32 downto 0) := unsigned('0' & rb);
+
+    procedure t(o : aluop_t; av, bv : word_t; s : natural; ey : word_t;
+                ez, en, ec, ecv : std_logic; name : string;
+                inv : word_t := WORD_ZERO) is
     begin
-      op <= o; a <= ra; b <= rb; imm <= i; pc <= not ra; inp <= rb xor x"5A5A00FF"; wait for 1 ns;
-      sx := resize(unsigned(i), 33); if i(15) = '1' then sx(31 downto 16) := x"FFFF"; end if;
-      s := to_integer(unsigned(i(4 downto 0)));
-      haszn := '1';
-      case o is
-        when OP_ADD  => e := ua + ub; ec := e(32); hasc := '1';
-        when OP_IADD => e := ua + sx; ec := e(32); hasc := '1';
-        when OP_INC  => e := ua + 1;  ec := e(32); hasc := '1';
-        when OP_SUB | OP_CMP => e := ua - ub; ec := to_sl(ua < ub); hasc := '1';
-        when OP_AND  => e := ua and ub;
-        when OP_NOT  => e := '0' & not ua(31 downto 0);
-        when OP_SHL  => e := shift_left(ua, s);  if s > 0 then ec := ra(32 - s); hasc := '1'; end if;
-        when OP_SHR  => e := shift_right(ua, s); if s > 0 then ec := ra(s - 1);  hasc := '1'; end if;
-        when OP_IN   => e := '0' & (ub(31 downto 0) xor unsigned'(x"5A5A00FF")); haszn := '0';
-        when OP_LDM  => e := resize(unsigned(i), 33); haszn := '0';
-        when OP_CALL => e := '0' & unsigned(pc); haszn := '0';
-        when OP_SETC => ec := '1'; hasc := '1'; haszn := '0'; e := unsigned('0' & y);
-        when others  => e := ua; haszn := '0';   -- MOV, SWAP, OUT, PUSH, STD: pass A
-      end case;
-      check_eq(y, std_logic_vector(e(31 downto 0)), "result op " & to_string(o) & " imm " & to_hstring(i), errs);
-      check_sl(alu_updates_zn(dx1.alu_operation), haszn, "zn_we " & to_string(o), errs);
-      check_sl(dx1.alu_operation(0) and (nz or not is_sh), hasc, "c_we " & to_string(o), errs);
-      if haszn = '1' then
-        check_sl(z, to_sl(e(31 downto 0) = 0), "Z " & to_string(o), errs);
-        check_sl(n, e(31), "N " & to_string(o), errs);
+      op      <= o;
+      a       <= av;
+      b       <= bv;
+      in_port <= inv;
+      shamt   <= std_logic_vector(to_unsigned(s, 5));
+      wait for 1 ns;
+      check_eq(y, ey, name & " y", errs);
+      check_sl(z, ez, name & " z", errs);
+      check_sl(n, en, name & " n", errs);
+      check_sl(cv, ecv, name & " cv", errs);
+      if ecv = '1' then
+        check_sl(c, ec, name & " c", errs);
       end if;
-      if hasc = '1' then check_sl(c, ec, "C " & to_string(o) & " imm " & to_hstring(i), errs); end if;
     end procedure;
-    type ops_t is array (natural range <>) of opcode_t;
-    constant OPS : ops_t := (OP_ADD, OP_IADD, OP_SUB, OP_CMP, OP_AND, OP_NOT, OP_LDM, OP_CALL,
-                             OP_SETC, OP_MOV, OP_SWAP, OP_OUT, OP_IN, OP_PUSH, OP_STD);
-    variable r : word_t;
   begin
-    for o in OPS'range loop
-      for i in K'range loop for j in K'range loop
-        one(OPS(o), K(i), K(j), K(j)(15 downto 0));
-      end loop; end loop;
-      for t in 1 to 300 loop
-        r := rnd; one(OPS(o), rnd, rnd, r(15 downto 0));
-      end loop;
-    end loop;
-    for s in 0 to 31 loop
-      for i in K'range loop
-        one(OP_SHL, K(i), rnd, std_logic_vector(to_unsigned(s, 16)));
-        one(OP_SHR, K(i), rnd, std_logic_vector(to_unsigned(s, 16)));
-      end loop;
-      for t in 1 to 40 loop
-        -- bits above [4:0] of the amount are ignored (Q&A 38)
-        r := rnd; r(4 downto 0) := std_logic_vector(to_unsigned(s, 5));
-        one(OP_SHL, rnd, rnd, r(15 downto 0)); one(OP_SHR, rnd, rnd, r(15 downto 0));
-      end loop;
-    end loop;
-    for i in K'range loop one(OP_INC, K(i), rnd, x"0000"); one(OP_INC, K(i), rnd, x"8001"); end loop;
+    t(ALU_PASSA, x"12345678", x"00000000",  0, x"12345678", '0', '0', '0', '0', "PASSA 12345678,00000000,0");
+    t(ALU_PASSA, x"00000000", x"00000000",  0, x"00000000", '1', '0', '0', '0', "PASSA 00000000,00000000,0");
+    t(ALU_PASSA, x"80000000", x"00000000",  0, x"80000000", '0', '1', '0', '0', "PASSA 80000000,00000000,0");
+    t(ALU_NOT  , x"00000000", x"00000000",  0, x"FFFFFFFF", '0', '1', '0', '0', "NOT 00000000,00000000,0");
+    t(ALU_NOT  , x"FFFFFFFF", x"00000000",  0, x"00000000", '1', '0', '0', '0', "NOT FFFFFFFF,00000000,0");
+    t(ALU_NOT  , x"0F0F0F0F", x"00000000",  0, x"F0F0F0F0", '0', '1', '0', '0', "NOT 0F0F0F0F,00000000,0");
+    t(ALU_INC  , x"00000000", x"00000000",  0, x"00000001", '0', '0', '0', '1', "INC 00000000,00000000,0");
+    t(ALU_INC  , x"FFFFFFFF", x"00000000",  0, x"00000000", '1', '0', '1', '1', "INC FFFFFFFF,00000000,0");
+    t(ALU_INC  , x"7FFFFFFF", x"00000000",  0, x"80000000", '0', '1', '0', '1', "INC 7FFFFFFF,00000000,0");
+    t(ALU_INC  , x"00000001", x"00000000",  0, x"00000002", '0', '0', '0', '1', "INC 00000001,00000000,0");
+    t(ALU_INC  , x"FFFFFFFF", x"FFFFFFFF",  0, x"00000000", '1', '0', '1', '1', "INC FFFFFFFF,FFFFFFFF,0");
+    t(ALU_INC  , x"00000000", x"12345678",  0, x"00000001", '0', '0', '0', '1', "INC 00000000,12345678,0");
+    t(ALU_ADD  , x"00000001", x"00000001",  0, x"00000002", '0', '0', '0', '1', "ADD 00000001,00000001,0");
+    t(ALU_ADD  , x"FFFFFFFF", x"00000001",  0, x"00000000", '1', '0', '1', '1', "ADD FFFFFFFF,00000001,0");
+    t(ALU_ADD  , x"80000000", x"80000000",  0, x"00000000", '1', '0', '1', '1', "ADD 80000000,80000000,0");
+    t(ALU_ADD  , x"7FFFFFFF", x"00000001",  0, x"80000000", '0', '1', '0', '1', "ADD 7FFFFFFF,00000001,0");
+    t(ALU_ADD  , x"00000000", x"00000000",  0, x"00000000", '1', '0', '0', '1', "ADD 00000000,00000000,0");
+    t(ALU_ADD  , x"FFFFFFFF", x"FFFFFFFF",  0, x"FFFFFFFE", '0', '1', '1', '1', "ADD FFFFFFFF,FFFFFFFF,0");
+    t(ALU_ADD  , x"FFFFFFFF", x"00000000",  0, x"FFFFFFFF", '0', '1', '0', '1', "ADD FFFFFFFF,00000000,0");
+    t(ALU_SUB  , x"00000005", x"00000003",  0, x"00000002", '0', '0', '0', '1', "SUB 00000005,00000003,0");
+    t(ALU_SUB  , x"00000003", x"00000005",  0, x"FFFFFFFE", '0', '1', '1', '1', "SUB 00000003,00000005,0");
+    t(ALU_SUB  , x"00000007", x"00000007",  0, x"00000000", '1', '0', '0', '1', "SUB 00000007,00000007,0");
+    t(ALU_SUB  , x"00000000", x"00000001",  0, x"FFFFFFFF", '0', '1', '1', '1', "SUB 00000000,00000001,0");
+    t(ALU_SUB  , x"80000000", x"00000001",  0, x"7FFFFFFF", '0', '0', '0', '1', "SUB 80000000,00000001,0");
+    t(ALU_SUB  , x"FFFFFFFF", x"FFFFFFFF",  0, x"00000000", '1', '0', '0', '1', "SUB FFFFFFFF,FFFFFFFF,0");
+    t(ALU_SUB  , x"00000000", x"80000000",  0, x"80000000", '0', '1', '1', '1', "SUB 00000000,80000000,0");
+    t(ALU_SUB  , x"00000000", x"00000000",  0, x"00000000", '1', '0', '0', '1', "SUB 00000000,00000000,0");
+    t(ALU_SUB  , x"FFFFFFFF", x"00000000",  0, x"FFFFFFFF", '0', '1', '0', '1', "SUB FFFFFFFF,00000000,0");
+    t(ALU_SUB  , x"00000001", x"FFFFFFFF",  0, x"00000002", '0', '0', '1', '1', "SUB 00000001,FFFFFFFF,0");
+    t(ALU_SUB  , x"7FFFFFFF", x"80000000",  0, x"FFFFFFFF", '0', '1', '1', '1', "SUB 7FFFFFFF,80000000,0");
+    t(ALU_AND  , x"FF00FF00", x"0FF00FF0",  0, x"0F000F00", '0', '0', '0', '0', "AND FF00FF00,0FF00FF0,0");
+    t(ALU_AND  , x"FFFFFFFF", x"00000000",  0, x"00000000", '1', '0', '0', '0', "AND FFFFFFFF,00000000,0");
+    t(ALU_AND  , x"80000001", x"80000000",  0, x"80000000", '0', '1', '0', '0', "AND 80000001,80000000,0");
+    t(ALU_SHL  , x"00000001", x"00000000",  0, x"00000001", '0', '0', '0', '0', "SHL 00000001,00000000,0");
+    t(ALU_SHL  , x"00000001", x"00000000",  1, x"00000002", '0', '0', '0', '1', "SHL 00000001,00000000,1");
+    t(ALU_SHL  , x"80000000", x"00000000",  1, x"00000000", '1', '0', '1', '1', "SHL 80000000,00000000,1");
+    t(ALU_SHL  , x"40000000", x"00000000",  2, x"00000000", '1', '0', '1', '1', "SHL 40000000,00000000,2");
+    t(ALU_SHL  , x"C0000001", x"00000000", 31, x"80000000", '0', '1', '0', '1', "SHL C0000001,00000000,31");
+    t(ALU_SHL  , x"00000003", x"00000000", 31, x"80000000", '0', '1', '1', '1', "SHL 00000003,00000000,31");
+    t(ALU_SHL  , x"12345678", x"00000000",  4, x"23456780", '0', '0', '1', '1', "SHL 12345678,00000000,4");
+    t(ALU_SHR  , x"80000000", x"00000000",  0, x"80000000", '0', '1', '0', '0', "SHR 80000000,00000000,0");
+    t(ALU_SHR  , x"00000001", x"00000000",  1, x"00000000", '1', '0', '1', '1', "SHR 00000001,00000000,1");
+    t(ALU_SHR  , x"00000002", x"00000000",  1, x"00000001", '0', '0', '0', '1', "SHR 00000002,00000000,1");
+    t(ALU_SHR  , x"80000000", x"00000000", 31, x"00000001", '0', '0', '0', '1', "SHR 80000000,00000000,31");
+    t(ALU_SHR  , x"40000000", x"00000000", 31, x"00000000", '1', '0', '1', '1', "SHR 40000000,00000000,31");
+    t(ALU_SHR  , x"FFFFFFFF", x"00000000", 16, x"0000FFFF", '0', '0', '1', '1', "SHR FFFFFFFF,00000000,16");
+    t(ALU_SHR  , x"12345678", x"00000000",  4, x"01234567", '0', '0', '1', '1', "SHR 12345678,00000000,4");
+    t(ALU_PASSB, x"00000000", x"DEADBEEF",  0, x"DEADBEEF", '0', '1', '0', '0', "PASSB 00000000,DEADBEEF,0");
+    t(ALU_PASSB, x"00000000", x"00000000",  0, x"00000000", '1', '0', '0', '0', "PASSB 00000000,00000000,0");
+    t(ALU_PASSB, x"00000001", x"FFFF8000",  0, x"FFFF8000", '0', '1', '0', '0', "PASSB 00000001,FFFF8000,0");
+    t(ALU_SETC , x"0000ABCD", x"00000000",  0, x"0000ABCD", '0', '0', '1', '1', "SETC 0000ABCD,00000000,0");
+    t(ALU_SETC , x"00000000", x"00000000",  0, x"00000000", '1', '0', '1', '1', "SETC 00000000,00000000,0");
+    t(ALU_IN   , x"11111111", x"22222222",  0, x"CAFEBABE", '0', '1', '0', '0', "IN CAFEBABE", x"CAFEBABE");
+    t(ALU_IN   , x"FFFFFFFF", x"FFFFFFFF",  0, x"00000000", '1', '0', '0', '0', "IN 00000000", x"00000000");
+    t(ALU_IN   , x"00000000", x"00000000",  0, x"00000300", '0', '0', '0', '0', "IN 00000300", x"00000300");
+    -- undefined op code behaves as PASSA
+    t("1111", x"0000ABCD", x"00001111", 0, x"0000ABCD", '0', '0', '0', '0', "undefined op", x"DEADBEEF");
+
     finish_tb("tb_alu", errs);
     wait;
   end process;

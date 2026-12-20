@@ -19,7 +19,7 @@ package cpu_pkg is
   constant NREGS      : natural := 8;
   constant MEMINDEX   : natural := 12;    -- 2^12 = 4096 words
   constant MEMDEPTH   : natural := 4096;
-  constant ALUOP      : natural := 8;       -- fn(4) right sh zn_we c_we
+  constant ALUOP      : natural := 4;     -- ALU operation select width
   constant PIPESTAGES : natural := 6;     -- F, D, X1, X2, M, W
 
   subtype word_t   is std_logic_vector(WIDTH-1 downto 0);
@@ -74,49 +74,21 @@ package cpu_pkg is
   constant OP_INT  : opcode_t := "110111";
 
   -- -------------------------------------------------------------------------
-  -- ALU function. Every function is "F0 + F1 + cin" on ONE carry chain, so the
-  -- logic operations share the ALMs of the adder:
-  --   fn(3)='0' : F0 = (a   if fn(2) else 0)    F1 = (not b if fn(1) else b)
-  --   fn(3)='1' : F0 = (not a if fn(2) else a and b)
-  --               F1 = (a and not b if fn(1) else 0)      -- never carries
-  --   fn(0)     : carry in
-  --   carry flag = carry out xor fn(1)    (borrow for SUB; constant 1 for SETC)
+  -- ALU operation codes
+  -- Codes "0001".."0111" are the exact operations that update Z and N flags
+  -- (zn_we = not op(3) and (op(2) or op(1) or op(0))); C updates via alu_cv.
   -- -------------------------------------------------------------------------
-  subtype alufn_t is std_logic_vector(3 downto 0);
-  constant FN_PASSB : alufn_t := "0000";   -- 0 + b
-  constant FN_ADD   : alufn_t := "0100";   -- a + b
-  constant FN_INC   : alufn_t := "0101";   -- a + b + 1, with b = 0 from D
-  constant FN_SUB   : alufn_t := "0111";   -- a + not b + 1
-  constant FN_SETC  : alufn_t := "0010";   -- 0 + not b: no carry out, so C = 1
-  constant FN_AND   : alufn_t := "1000";   -- a and b       (SHL/SHR: b = mask)
-  constant FN_PASSA : alufn_t := "1010";   -- (a and b) + (a and not b) = a
-  constant FN_NOT   : alufn_t := "1100";   -- not a
-
-  -- ALU operation: fn & right & sh & zn_we & c_we
-  constant ALU_PASSA : aluop_t := FN_PASSA & "0000";
-  constant ALU_NOT   : aluop_t := FN_NOT   & "0010";
-  constant ALU_INC   : aluop_t := FN_INC   & "0011";
-  constant ALU_SUB   : aluop_t := FN_SUB   & "0011";
-  constant ALU_AND   : aluop_t := FN_AND   & "0010";
-  constant ALU_ADD   : aluop_t := FN_ADD   & "0011";
-  constant ALU_SHR   : aluop_t := FN_AND   & "1111";  -- c_we is dropped in D for
-  constant ALU_SHL   : aluop_t := FN_AND   & "0111";  -- a shift by 0 (C kept)
-  constant ALU_PASSB : aluop_t := FN_PASSB & "0000";
-  constant ALU_SETC  : aluop_t := FN_SETC  & "0001";
-  constant ALU_IN    : aluop_t := FN_PASSB & "0000";  -- b = IN.PORT from D
-
-  -- Rotate-left amount, decoded in D:  8*q + 3*u + t,  t and u in 0..2
-  type rot_t is record
-    t : std_logic_vector(1 downto 0);      -- rotate by 0, 1, 2
-    u : std_logic_vector(1 downto 0);      -- rotate by 0, 3, 6
-    q : std_logic_vector(1 downto 0);      -- rotate by 0, 8, 16, 24
-    r : std_logic_vector(1 downto 0);      -- q - 1 (see rotator.vhd)
-  end record;
-  constant ROT_NONE : rot_t := ("00", "00", "00", "11");
-
-  -- Synthesis only: keep the mux levels of rotator and imm_gen as nets, so that
-  -- each stays two 5-input functions per ALM. No effect on behaviour.
-  constant KEEP_LEVELS : boolean := true;
+  constant ALU_PASSA : aluop_t := "0000";  -- y = a              (zn=0, c=0)
+  constant ALU_NOT   : aluop_t := "0001";  -- y = not a          (= OP_NOT[3:0])
+  constant ALU_INC   : aluop_t := "0010";  -- y = a + 1          (= OP_INC[3:0])
+  constant ALU_SUB   : aluop_t := "0011";  -- y = a - b          (= OP_SUB[3:0])
+  constant ALU_AND   : aluop_t := "0100";  -- y = a and b        (= OP_AND[3:0])
+  constant ALU_ADD   : aluop_t := "0101";  -- y = a + b
+  constant ALU_SHR   : aluop_t := "0110";  -- y = a >> shamt     (= OP_SHR[3:0])
+  constant ALU_SHL   : aluop_t := "0111";  -- y = a << shamt     (= OP_SHL[3:0])
+  constant ALU_PASSB : aluop_t := "1000";  -- y = b              (zn=0, c=0)
+  constant ALU_SETC  : aluop_t := "1001";  -- y = a, c = 1       (zn=0, c=1)
+  constant ALU_IN    : aluop_t := "1010";  -- y = in_port        (zn=0, c=0)
 
   -- Jcc condition codes (= opcode bits [1:0]; "00" = not a conditional jump)
   constant COND_NONE : std_logic_vector(1 downto 0) := "00";
@@ -185,7 +157,7 @@ package cpu_pkg is
 
   -- -------------------------------------------------------------------------
   -- Stage-minimized pipeline control encodings
-  --   Control FFs: 14 (D/X1) + 4 (X1/X2) + 3 (X2/M) + 3 (M/W) = 24 FFs total
+  --   Control FFs: 10 (D/X1) + 4 (X1/X2) + 3 (X2/M) + 3 (M/W) = 20 FFs total
   -- -------------------------------------------------------------------------
   -- X2..W behavior code (14 states in 4 bits; carried in D/X1 and X1/X2)
   subtype x2_op_t is std_logic_vector(3 downto 0);
@@ -222,7 +194,7 @@ package cpu_pkg is
   constant W_OUT     : w_op_t := "100";    -- write OUT.PORT
   constant W_RTI     : w_op_t := "111";    -- restore CCR
 
-  -- D -> X1 compact control record (14 bits)
+  -- D -> X1 compact control record (10 bits)
   type dx1_ctrl_t is record
     alu_operation   : aluop_t;
     reads_operand_a : std_logic;
@@ -257,7 +229,6 @@ package cpu_pkg is
     fwd_sel_b    : std_logic_vector(1 downto 0);
     write_addr_1 : raddr_t;
     offset       : maddr_t;
-    rot          : rot_t;              -- rotate amount (ROT_NONE unless SHL/SHR)
   end record;
 
   constant D_X1_NOP : d_x1_t := (
@@ -267,8 +238,7 @@ package cpu_pkg is
     fwd_sel_a    => "00",
     fwd_sel_b    => "00",
     write_addr_1 => "000",
-    offset       => MADDR_ZERO,
-    rot          => ROT_NONE);
+    offset       => MADDR_ZERO);
 
   -- STD base and LDD/STD offset only index 4K-word RAM (-40 FFs).
   type x1_x2_t is record
@@ -334,7 +304,7 @@ package body cpu_pkg is
 
   function alu_updates_zn(op : aluop_t) return std_logic is
   begin
-    return op(1);
+    return (not op(3)) and (op(2) or op(1) or op(0));
   end function;
 
   function to_dx1_ctrl(c : ctrl_t) return dx1_ctrl_t is

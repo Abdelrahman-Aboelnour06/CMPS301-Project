@@ -24,7 +24,7 @@ IRQ      ?= -1
 DYN      ?= false      # true: the bonus 2-bit predictor (make DYN=true all)
 
 # analysis order (dependencies first)
-RTL_ORDER := cpu_pkg pc pc_mux data_mem instr_mem if_d regfile control imm_gen rotator alu \
+RTL_ORDER := cpu_pkg pc pc_mux data_mem instr_mem if_d regfile control alu \
              ccr addr_adder sp_unit branch_check branch_predictor forward_unit hazard_unit \
              reset_fsm intr_fsm d_x1 x1_x2 x2_m m_w top
 RTL_SRC   := $(addprefix rtl/,$(addsuffix .vhd,$(RTL_ORDER)))

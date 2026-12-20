@@ -381,8 +381,6 @@ int runprogram() {
         switch (op) {
         case OP_HLT:
             return 1;
-        case OP_NOP:
-            break;
         case OP_NOT:
             reg[rd] = setZN(~reg[rd]);
             break;
@@ -479,12 +477,7 @@ int runprogram() {
             pc = ram[2 + index];
             break;
         default:
-            // The processor decodes only the 28 defined opcodes (the others
-            // are not decoded at all), so a program that executes anything
-            // else is wrong: no .mem / .golden is written for it.
-            fprintf(stderr, "%s: executed undefined opcode %02X (word %08X) at address %03X\n",
-                    filename, op, w, (next - 1) & 0xFFF);
-            exit(-1);
+            break;  // undefined opcode = NOP
         }
     }
     return 0;

@@ -42,7 +42,7 @@ begin
     d_in.control <= C_ADD;
     d_in.operand_a <= x"11111111"; d_in.operand_b <= x"22222222";
     d_in.fwd_sel_a <= "01"; d_in.fwd_sel_b <= "10"; d_in.write_addr_1 <= "011";
-    d_in.offset <= x"ABC"; d_in.rot <= ("01", "10", "11", "10");
+    d_in.offset <= x"ABC";
     tick;
     check(d_out.control = DX1_CTRL_NOP, "reset -> bubble", errs);
 
@@ -54,7 +54,6 @@ begin
     check_eq(d_out.fwd_sel_b, "10", "capture sel_b", errs);
     check_eq(d_out.write_addr_1, "011", "capture wa1", errs);
     check_eq(d_out.offset, x"ABC", "capture offset", errs);
-    check(d_out.rot = ("01", "10", "11", "10"), "capture rot", errs);
 
     -- hold
     en <= '0'; d_in.operand_a <= x"FFFFFFFF"; d_in.control <= DX1_CTRL_NOP; tick;

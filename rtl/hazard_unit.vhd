@@ -39,6 +39,7 @@ entity hazard_unit is
     mispredict : in  std_logic;            -- X2
     m_ret      : in  std_logic;            -- RET / RTI in M
     -- control
+    boot       : out std_logic;            -- first cycle after reset
     valid      : out std_logic;
     swap_2nd   : out std_logic;
     hold       : out std_logic;
@@ -95,6 +96,7 @@ begin
     end if;
   end process;
 
+  boot     <= boot_r;
   valid    <= valid_r;
   vector   <= vector_r;
   swap_2nd <= swap_r;

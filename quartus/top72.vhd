@@ -1,8 +1,9 @@
 -------------------------------------------------------------------------------
 -- top72.vhd -- synthesis wrapper with 72 pins, for area comparisons:
 -- clk, reset, intr_in (3) + in_port (32) + out_port (32) + ccr_out (4) + halted.
--- R0-R7, PC and SP are simulation outputs and are left open; their registers
--- are still needed by the processor and are not removed.
+-- R0-R7, PC and SP are simulation outputs and are left open. The processor
+-- itself needs all bits of R0-R7 and PC. It never reads SP[31:12], so Quartus
+-- may remove those bits here.
 -- It fits both the original top.vhd (main) and the optimised one.
 -- compare.tcl replaces the marker line below by a generic map.
 -------------------------------------------------------------------------------

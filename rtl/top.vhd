@@ -56,6 +56,7 @@ architecture rtl of top is
   signal ir                     : word_t;                -- RAM port A output
   signal d                      : dec_t;
   signal d_valid, d_vector      : std_logic;
+  signal boot                   : std_logic;
   signal hold, flush, inject    : std_logic;
   signal swap_2nd, sel_d        : std_logic;
   signal predict                : std_logic;
@@ -195,6 +196,7 @@ begin
       x1_cond    => x1.cond,
       mispredict => mispredict,
       m_ret      => m_ret,
+      boot       => boot,
       valid      => d_valid,
       swap_2nd   => swap_2nd,
       hold       => hold,
@@ -267,10 +269,13 @@ begin
   -- =========================================================================
   -- X1
   -- =========================================================================
+  -- The registers are cleared by the registered "boot" state, not by the reset
+  -- pin: it spans a whole clock period, so the falling-edge register file sees
+  -- every reset that the rising-edge logic sees, however short the pulse.
   u_regfile : entity work.regfile
     generic map (FALLING_WRITE => RF_FALLING_WRITE)
     port map (
-      clk => clk, reset => reset,
+      clk => clk, reset => boot,
       we => w.we, wa => w_wa, wd => w_res, regs => regs);
 
   u_op_a : entity work.operand_mux

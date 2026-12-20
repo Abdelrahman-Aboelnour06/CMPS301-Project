@@ -6,6 +6,7 @@ do scripts/questa_compile.do
 set NumericStdNoWarnings 1
 proc one {args} { eval vsim -quiet -onfinish stop $args; run -all; quit -sim }
 foreach t {tb_alu tb_control tb_operand tb_pc tb_sp_unit tb_ccr tb_branch tb_regfile tb_data_mem tb_top} { one work.$t }
+one -gFALLING=false work.tb_top
 foreach d {false true} {
     one -gDYNAMIC=$d work.tb_hazards
     foreach {p in irq} {demo 00000000 -1  test1 0000ABCD -1  test1 0000ABCD 25  test2 00000300 -1

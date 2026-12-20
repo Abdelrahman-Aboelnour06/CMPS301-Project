@@ -7,7 +7,7 @@ Starting point: `main` at `73bff10`. Documents: the project PDF and the Q&A shee
 | Quantity | How it was obtained |
 |---|---|
 | Correctness, CPI | Simulated with GHDL 4.1 |
-| ALMs, registers, Fmax from Quartus | **Not measured yet.** Run `quartus_sh -t quartus/compare.tcl` and fill in section 5 |
+| ALMs, registers from Quartus | Measured by the team with `quartus/compare.tcl`, see section 5 |
 | Area proxy | Yosys Cyclone V mapping plus an ALM packing model. Only useful for comparing versions |
 
 ## 2. CPI
@@ -56,7 +56,7 @@ Reproduce with `python3 verify/cpi.py`. Lost cycles per event:
 
 | Requirement | State |
 |---|---|
-| PC and SP are 32 bits (Q&A 7) | Full 32-bit registers and arithmetic. **On main the upper 20 bits are tied to 0**, so Quartus removes them |
+| PC and SP are 32 bits (Q&A 7) | Full 32-bit registers and arithmetic. **On main the upper 20 bits are tied to 0**. The processor never reads SP[31:12], so Quartus may remove those bits when `sp_out` is not connected to pins, as in the 72-pin wrapper |
 | R0–R7 are flip-flops and visible (6, 27) | Yes |
 | Load/store address in X2 (8), Jcc resolved in X2 (9) | Yes |
 | RAM on the rising edge, one-cycle latency (41) | Yes, `data_mem.vhd` is unchanged |
@@ -69,6 +69,7 @@ Reproduce with `python3 verify/cpi.py`. Lost cycles per event:
 | Wrong-path HLT has no effect (53); interrupt while halted ignored (39) | Yes |
 | Static build selectable, same RTL (PDF, 43) | `DYNAMIC_PREDICTION = false` is the default |
 | Assembler unchanged (28, 40) | Yes |
+| Reset clears R0–R7 with everything else | Yes, for any pulse that covers a rising clock edge, in both register-file versions |
 
 ### To ask the TA
 
@@ -87,16 +88,17 @@ Proxy, 72-pin wrapper. The range is ideal to loose flip-flop packing.
 | Static, rising-edge register file | 563 | 410–500 |
 | Dynamic (bonus) | 603 | 405–504 |
 
-Quartus results (fill in from `build_quartus/results.csv`):
+Quartus Prime Lite 25.1std, 5CSEMA5F31C6, 72 pins, default settings:
 
-| Build | ALMs | Registers | RAM bits | RAM blocks | DSP blocks | Fmax | CPI (total above) | Correctness |
-|---|---|---|---|---|---|---|---|---|
-| baseline | | | | | | | 1.916 | pass |
-| static | | | | | | | 1.537 | pass |
-| dsp | | | | | | | 1.537 | pass |
-| dynamic | | | | | | | 1.256 | pass |
+| Build | ALMs | Registers | RAM bits | DSP blocks | CPI (total above) | Correctness |
+|---|---|---|---|---|---|---|
+| Original | 618 | 598 | 131,072 | 0 | 1.916 | pass |
+| Static | 556 | 568 | 131,072 | 0 | 1.537 | pass |
+| Dynamic (bonus) | to be measured | | | | 1.256 | pass |
 
-`cpu_pkg.vhd` has two synthesis-only constants, `KEEP_LEVELS` and `READ_MUX4`. The proxy gain depends on the mux levels staying separate, which is what `KEEP_LEVELS` asks for. Without it the proxy shows almost no gain, so run `compare.tcl sweep` and keep the constants of the best build.
+The 556 was measured before the short-reset fix, which changes one control signal. Keeping SP[31:12] in hardware would cost about 20 registers and 10 ALMs (proxy).
+
+`cpu_pkg.vhd` also has two constants for the multiplexer structure, `KEEP_LEVELS` and `READ_MUX4`. The proxy gain depends on the mux levels staying separate, which is what `KEEP_LEVELS` asks for. Without it the proxy shows almost no gain, so run `compare.tcl sweep` and keep the constants of the best build.
 
 ## 6. Dynamic prediction (bonus)
 

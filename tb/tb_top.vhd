@@ -13,6 +13,7 @@ use work.cpu_pkg.all;
 use work.tb_pkg.all;
 
 entity tb_top is
+  generic (FALLING : boolean := true);
 end entity tb_top;
 
 architecture sim of tb_top is
@@ -50,7 +51,7 @@ begin
   clk <= not clk after 5 ns;
 
   dut : entity work.top
-    generic map (PROG => prog_smoke)
+    generic map (PROG => prog_smoke, RF_FALLING_WRITE => FALLING)
     port map (clk => clk, reset => reset, intr_in => intr_in, in_port => in_port,
               out_port => out_port, R_values => regs, pc_out => pc_out,
               sp_out => sp_out, ccr_out => ccr_out, halted => halted);
@@ -112,6 +113,20 @@ begin
       for i in 0 to 7 loop
         check_eq(regs(i), EXP_R(i), "after restart, R" & integer'image(i), errs);
       end loop;
+    end loop;
+    -- short pulses that cover a rising clock edge but no falling edge
+    for k in 0 to 20 loop
+      wait until falling_edge(clk); wait for 3 ns;
+      reset <= '1'; wait until rising_edge(clk); wait for 2 ns; reset <= '0';
+      for i in 1 to 40 loop wait until rising_edge(clk); end loop;
+      wait for 1 ns;
+      for i in 0 to 7 loop
+        check_eq(regs(i), EXP_R(i), "after a short reset, R" & integer'image(i), errs);
+      end loop;
+      -- and again in the middle of the run
+      wait until falling_edge(clk); wait for 3 ns;
+      reset <= '1'; wait until rising_edge(clk); wait for 2 ns; reset <= '0';
+      for i in 1 to k loop wait until rising_edge(clk); end loop;
     end loop;
     report "tb_top: halted after " & integer'image(cycles) & " cycles after boot";
     finish_tb("tb_top", errs);

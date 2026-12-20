@@ -505,13 +505,13 @@ FILE *openout(char *base, char *ext) {
 void writemem(char *base) {
     FILE *f = openout(base, "mem");
     int last = -2;
-    fprintf(f, "# %s.mem -- assembled from %s (all numbers hex)\n", base, filename);
+    fprintf(f, "// %s.mem -- assembled from %s (all numbers hex)\n", base, filename);
     for (int a = 0; a < MEMSIZE; a++) {
         if (!used[a])
             continue;
         if (a != last + 1)
             fprintf(f, "@%03X\n", a);
-        fprintf(f, "%08X    # %03X: %s\n", memory[a], a, text[a]);
+        fprintf(f, "%08X    // %03X: %s\n", memory[a], a, text[a]);
         last = a;
     }
     fclose(f);

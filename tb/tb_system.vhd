@@ -10,6 +10,9 @@
 --   IRQ_CYCLE   : cycle (after reset release) of a one-cycle INTR.IN pulse;
 --                 a negative value disables the pulse
 --   MAX_CYCLES  : timeout
+--   HALT_IRQ_RESET : TA test T07: after the first HLT pulse INTR.IN once (it must be
+--                 ignored), reset, run again, and check the final state of that second run
+--   Golden keys also accept Mxxx (hex address): the memory word at that address
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -24,7 +27,8 @@ entity tb_system is
     GOLDEN_FILE : string  := "programs/demo.golden";
     IN_VALUE    : string  := "00000000";
     IRQ_CYCLE   : integer := -1;
-    MAX_CYCLES  : natural := 200000
+    MAX_CYCLES  : natural := 200000;
+    HALT_IRQ_RESET : boolean := false
   );
 end entity tb_system;
 
@@ -117,7 +121,10 @@ architecture sim of tb_system is
   signal ccr_out  : std_logic_vector(3 downto 0);
   signal halted   : std_logic;
   signal cycle    : natural := 0;
+  signal intr_pulse : std_logic := '0';
+  signal ram_view   : mem_t;
 begin
+  ram_view <= << signal dut.u_mem.ram : mem_t >>;
   clk <= not clk after 5 ns;
 
   rmap <= << signal dut.rename_map : rename_map_t >>;
@@ -142,7 +149,7 @@ begin
     end if;
   end process;
 
-  intr_in <= '1' when IRQ_CYCLE >= 0 and cycle = IRQ_CYCLE and reset = '0' else '0';
+  intr_in <= '1' when IRQ_CYCLE >= 0 and cycle = IRQ_CYCLE and reset = '0' else intr_pulse;
 
   stim : process
     file gf       : text;
@@ -161,6 +168,7 @@ begin
     variable known : boolean;
     variable nchk : natural := 0;
     variable o    : line;
+    variable saved_pc : word_t;
   begin
     for i in 1 to 3 loop
       wait until rising_edge(clk);
@@ -171,6 +179,32 @@ begin
       n := n + 1;
     end loop;
     check(halted = '1', "program reached HLT within MAX_CYCLES", errs);
+    if HALT_IRQ_RESET then
+      for i in 1 to 5 loop
+        wait until rising_edge(clk);
+      end loop;
+      saved_pc := pc_out;
+      intr_pulse <= '1';
+      wait until rising_edge(clk);
+      wait for 1 ns;
+      intr_pulse <= '0';
+      for i in 1 to 10 loop
+        wait until rising_edge(clk);
+      end loop;
+      check(halted = '1', "INTR.IN while halted is ignored (still halted)", errs);
+      check_eq(pc_out, saved_pc, "PC frozen while halted", errs);
+      reset <= '1';
+      for i in 1 to 3 loop
+        wait until rising_edge(clk);
+      end loop;
+      reset <= '0';
+      n := 0;
+      while halted /= '1' and n < MAX_CYCLES loop
+        wait until rising_edge(clk);
+        n := n + 1;
+      end loop;
+      check(halted = '1', "second run after reset reached HLT", errs);
+    end if;
     for i in 1 to 8 loop
       wait until rising_edge(clk);
     end loop;
@@ -233,6 +267,8 @@ begin
         elsif name(1 to nl) = "CCR" then got := x"0000000" & ccr_out;
         elsif name(1 to nl) = "OUT" then got := out_port;
         elsif name(1 to nl) = "PC" then got := pc_out;
+        elsif name(1) = 'M' and nl >= 2 then
+          got := ram_view(to_integer(unsigned(hex2word(name(2 to nl))(MEMINDEX-1 downto 0))));
         else
           known := false;
           got := (others => '0');

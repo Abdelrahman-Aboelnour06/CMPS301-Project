@@ -3,9 +3,9 @@
 --
 --   F  : PC or a redirect target drives RAM Port A (a taken jump has no bubble);
 --        registered RAM output = D-stage instruction.
---   D  : decode, rename_map lookup, regfile read (with W->D write-through),
+--   D  : decode, rename_map lookup, regfile read,
 --        JMP/CALL/INT/vector redirect, Jcc predicted not taken, IRQ injection.
---   X1 : X2/M/W forwarding muxes, ALU + 33-bit barrel shifter, CCR update,
+--   X1 : X2/M/W forwarding muxes, ALU, CCR update,
 --        IN.PORT sample.
 --   X2 : LDD/STD address adder, SP read/update, Jcc resolution, flush.
 --   M  : RAM Port B access (inputs registered at the X2->M edge), PC load for RET/RTI.

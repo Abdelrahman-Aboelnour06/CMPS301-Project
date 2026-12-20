@@ -110,7 +110,7 @@ begin
           c.mem_op        := MEM_PUSH;
           c.flow_op       := FLOW_INT;
         when others =>
-          null;  -- undefined opcode: NOP
+          null;
       end case;
     end if;
     raw <= c;

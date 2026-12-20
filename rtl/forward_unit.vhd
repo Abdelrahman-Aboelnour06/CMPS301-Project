@@ -31,7 +31,6 @@ entity forward_unit is
     w_we1   : in  std_logic;
     w_wa1   : in  raddr_t;
     w_res1  : in  word_t;
-    -- outputs
     fa      : out word_t;
     fb      : out word_t;
     sel_a   : out std_logic_vector(1 downto 0);

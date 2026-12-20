@@ -48,7 +48,7 @@ def gen(rng, n=60):
         else:   # small counted backward loop
             r = rng.randrange(7)
             loopbody = body(rng, rng.randrange(1, 4), allow_stack=False)
-            # use R6 as counter only if body does not write... just use dedicated: save R6
+            # R6 is the loop counter: save it
             code.append(E('PUSH', rs1=6))
             code.append(E('LDM', rd=6, imm=rng.randrange(1, 4)))
             start = len(code)

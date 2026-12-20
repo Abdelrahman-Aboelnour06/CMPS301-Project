@@ -10,6 +10,7 @@
 --   IRQ_CYCLE   : cycle (after reset release) of a one-cycle INTR.IN pulse;
 --                 a negative value disables the pulse
 --   MAX_CYCLES  : timeout
+--   DYNAMIC     : true = 2-bit dynamic predictor, false = static
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -24,7 +25,8 @@ entity tb_system is
     GOLDEN_FILE : string  := "programs/demo.golden";
     IN_VALUE    : string  := "00000000";
     IRQ_CYCLE   : integer := -1;
-    MAX_CYCLES  : natural := 200000
+    MAX_CYCLES  : natural := 200000;
+    DYNAMIC     : boolean := false
   );
 end entity tb_system;
 
@@ -110,8 +112,6 @@ architecture sim of tb_system is
   signal in_port  : word_t := hex2word(IN_VALUE);
   signal out_port : word_t;
   signal regs     : reg_array_t;
-  signal rmap     : rename_map_t;
-  signal R_logical : reg_array_t;
   signal pc_out   : word_t;
   signal sp_out   : word_t;
   signal ccr_out  : std_logic_vector(3 downto 0);
@@ -120,13 +120,8 @@ architecture sim of tb_system is
 begin
   clk <= not clk after 5 ns;
 
-  rmap <= << signal dut.rename_map : rename_map_t >>;
-  gen_logical_r : for i in 0 to 7 generate
-    R_logical(i) <= regs(to_integer(unsigned(rmap(i))));
-  end generate;
-
   dut : entity work.top
-    generic map (PROG => PROG)
+    generic map (PROG => PROG, DYNAMIC_PREDICTION => DYNAMIC)
     port map (clk => clk, reset => reset, intr_in => intr_in, in_port => in_port,
               out_port => out_port, R_values => regs, pc_out => pc_out,
               sp_out => sp_out, ccr_out => ccr_out, halted => halted);
@@ -221,14 +216,14 @@ begin
       if nl > 0 and hl > 0 then
         exp := hex2word(hs(1 to hl));
         known := true;
-        if    name(1 to nl) = "R0" then got := regs(to_integer(unsigned(rmap(0))));
-        elsif name(1 to nl) = "R1" then got := regs(to_integer(unsigned(rmap(1))));
-        elsif name(1 to nl) = "R2" then got := regs(to_integer(unsigned(rmap(2))));
-        elsif name(1 to nl) = "R3" then got := regs(to_integer(unsigned(rmap(3))));
-        elsif name(1 to nl) = "R4" then got := regs(to_integer(unsigned(rmap(4))));
-        elsif name(1 to nl) = "R5" then got := regs(to_integer(unsigned(rmap(5))));
-        elsif name(1 to nl) = "R6" then got := regs(to_integer(unsigned(rmap(6))));
-        elsif name(1 to nl) = "R7" then got := regs(to_integer(unsigned(rmap(7))));
+        if    name(1 to nl) = "R0" then got := regs(0);
+        elsif name(1 to nl) = "R1" then got := regs(1);
+        elsif name(1 to nl) = "R2" then got := regs(2);
+        elsif name(1 to nl) = "R3" then got := regs(3);
+        elsif name(1 to nl) = "R4" then got := regs(4);
+        elsif name(1 to nl) = "R5" then got := regs(5);
+        elsif name(1 to nl) = "R6" then got := regs(6);
+        elsif name(1 to nl) = "R7" then got := regs(7);
         elsif name(1 to nl) = "SP" then got := sp_out;
         elsif name(1 to nl) = "CCR" then got := x"0000000" & ccr_out;
         elsif name(1 to nl) = "OUT" then got := out_port;

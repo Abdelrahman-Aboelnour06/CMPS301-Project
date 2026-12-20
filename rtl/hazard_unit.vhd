@@ -1,23 +1,23 @@
 -------------------------------------------------------------------------------
--- hazard_unit.vhd -- pipeline control: load-use stall, flush generation,
--- fetch-hold for RET/RTI, HLT, and the next-PC enable.
+-- hazard_unit.vhd -- front-end control: IF/D state, holds, HLT, RET wait and
+-- the interrupt micro-op.
 --
---   stall      : D instruction reads a register that the GPR load (LDD/POP)
---                in X1 will write. One bubble; afterwards the value is
---                forwarded from M (RAM q_b). Suppressed by a mispredict.
---   d_redirect : JMP / CALL / Jcc (predict taken) / INT / IRQ micro-op /
---                vector word in D redirects the PC (unless X2 flushes).
---   hold       : (internal) RET or RTI anywhere in D, X1, X2, M -> no new
---                fetch until M loads the PC; squashes IF/D and holds the PC.
---   halt_stop  : HLT reached D (not flushed) or the core is halted.
---                Fetch stops forever; older instructions drain. No clock
---                gating.
---   ifd_flush  : squash the word being fetched this cycle.
---   dx1_flush  : bubble into D/X1 (stall or mispredict).
---                (Note: X1/X2 never needs a mispredict flush because any Jcc
---                 in X2 already flushed IF/D two cycles earlier, guaranteeing
---                 X1 already holds a bubble.)
---   pc_en      : PC register enable.
+--   IF/D state: valid   the word leaving the RAM is an instruction
+--               vector  it is a vector (M[0..3]); D jumps to it
+--               boot    first cycle after reset, M[0] is being read
+--
+--   hold    D keeps its instruction: load-use (one bubble), or the first half
+--           of a SWAP (which does issue, so no bubble)
+--   inc     the word at the fetch address is consumed this cycle
+--   inject  interrupt micro-op in an empty D slot: push PC, read M[1]
+--
+-- Interrupt: the pulse is latched; from then on nothing new is fetched, and
+-- everything already fetched completes in order. The micro-op waits for an
+-- empty D slot and for every older change of control (Jcc, RET, RTI, vector),
+-- so the PC it pushes is the next instruction in program order (Q&A 37).
+--
+-- A mispredict kills the (wrong-path) instructions in D and X1 and undoes a
+-- wrong-path HLT or RET that has already stopped the fetch.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -25,89 +25,84 @@ use work.cpu_pkg.all;
 
 entity hazard_unit is
   port (
-    clk            : in  std_logic;
-    reset          : in  std_logic;
-    -- D stage
-    d_flow         : in  flow_op_t;
-    d_use_a        : in  std_logic;
-    d_use_b        : in  std_logic;
-    d_ra1          : in  raddr_t;
-    d_ra2          : in  raddr_t;
-    d_redirect_req : in  std_logic;
-    -- X1..M compact stage ops
-    x1_op          : in  x2_op_t;
-    x1_wa1         : in  raddr_t;
-    x2_op          : in  x2_op_t;
-    m_op           : in  m_op_t;
-    -- X2 branch resolution & boot
-    mispredict     : in  std_logic;
-    boot_busy      : in  std_logic;
-    -- outputs
-    stall          : out std_logic;
-    d_redirect     : out std_logic;
-    w_load         : out std_logic;
-    halt_stop      : out std_logic;
-    halted         : out std_logic;
-    ifd_flush      : out std_logic;
-    dx1_flush      : out std_logic;
-    pc_en          : out std_logic
+    clk        : in  std_logic;
+    reset      : in  std_logic;
+    intr_in    : in  std_logic;
+    -- decoded D instruction (qualified here with "valid")
+    d          : in  dec_t;
+    predict    : in  std_logic;            -- Jcc prediction, '1' = taken
+    hit_a      : in  std_logic;            -- port A / B source written by X1
+    hit_b      : in  std_logic;
+    -- older instructions
+    x1_ld      : in  std_logic;
+    x1_cond    : in  sel2_t;
+    mispredict : in  std_logic;            -- X2
+    m_ret      : in  std_logic;            -- RET / RTI in M
+    -- control
+    valid      : out std_logic;
+    swap_2nd   : out std_logic;
+    hold       : out std_logic;
+    flush      : out std_logic;            -- D/X1 receives a bubble
+    inject     : out std_logic;
+    sel_d      : out std_logic;
+    vector     : out std_logic;
+    inc        : out std_logic;
+    halted     : out std_logic
   );
 end entity hazard_unit;
 
 architecture rtl of hazard_unit is
-  signal halted_r : std_logic := '0';
-  signal stall_i  : std_logic;
-  signal redir_i  : std_logic;
-  signal hold_i   : std_logic;
-  signal wload_i  : std_logic;
-  signal halt_now : std_logic;
-  signal hstop_i  : std_logic;
-  signal x1_load  : std_logic;
-  signal use_hit  : std_logic;
-  signal d_is_ret  : std_logic;
-  signal x1_is_ret : std_logic;
-  signal x2_is_ret : std_logic;
-  signal m_is_ret  : std_logic;
+  signal valid_r, vector_r, pending_r : std_logic := '0';
+  signal boot_r                       : std_logic := '1';
+  signal wait_r, halt_r, swap_r       : std_logic := '0';
+  signal load_use, split, hold_i      : std_logic;
+  signal inject_i, to_vector, inc_i   : std_logic;
 begin
+  load_use <= valid_r and x1_ld and ((d.use_a and hit_a) or (d.use_b and hit_b));
+  split    <= valid_r and d.swap and not swap_r and not load_use;
+  hold_i   <= (load_use or split) and not mispredict;
 
-  -- load-use: X1 holds a GPR load (LDD or POP; RET/RTI do not write a GPR)
-  x1_load <= '1' when (x1_op = X2_LDD or x1_op = X2_POP) else '0';
-  use_hit <= '1' when ((d_use_a = '1' and d_ra1 = x1_wa1) or
-                       (d_use_b = '1' and d_ra2 = x1_wa1)) else '0';
-  stall_i <= x1_load and use_hit and not mispredict;
+  inject_i <= pending_r and not (valid_r or vector_r or boot_r or wait_r or halt_r
+                                 or mispredict or x1_cond(1) or x1_cond(0));
 
-  redir_i <= d_redirect_req and not mispredict and not boot_busy;
+  to_vector <= (inject_i or (valid_r and d.int)) and not mispredict;
 
-  d_is_ret  <= '1' when (d_flow = FLOW_RET or d_flow = FLOW_RTI) else '0';
-  x1_is_ret <= '1' when (x1_op  = X2_RET   or x1_op  = X2_RTI)   else '0';
-  x2_is_ret <= '1' when (x2_op  = X2_RET   or x2_op  = X2_RTI)   else '0';
-  m_is_ret  <= '1' when (m_op   = M_RET    or m_op   = M_RTI)    else '0';
-
-  hold_i   <= d_is_ret or x1_is_ret or x2_is_ret or m_is_ret;
-  wload_i  <= m_is_ret;
-  halt_now <= '1' when (d_flow = FLOW_HLT and mispredict = '0') else '0';
-  hstop_i  <= halted_r or halt_now;
+  inc_i <= not pending_r and
+           (mispredict or m_ret or
+            not (boot_r or wait_r or halt_r or hold_i or
+                 (valid_r and (d.halt or d.ret))));
 
   process (clk)
   begin
     if rising_edge(clk) then
       if reset = '1' then
-        halted_r <= '0';
-      elsif halt_now = '1' then
-        halted_r <= '1';
+        boot_r    <= '1';
+        valid_r   <= '0';
+        vector_r  <= '0';
+        wait_r    <= '0';
+        halt_r    <= '0';
+        swap_r    <= '0';
+        pending_r <= '0';
+      else
+        boot_r    <= '0';
+        vector_r  <= boot_r or to_vector;
+        valid_r   <= hold_i or (inc_i and not to_vector);
+        wait_r    <= (wait_r or (valid_r and d.ret)) and not (mispredict or m_ret);
+        halt_r    <= (halt_r or (valid_r and d.halt)) and not mispredict;
+        swap_r    <= split and not mispredict;
+        pending_r <= intr_in or (pending_r and not inject_i);
       end if;
     end if;
   end process;
 
-  stall      <= stall_i;
-  d_redirect <= redir_i;
-  w_load     <= wload_i;
-  halt_stop  <= hstop_i;
-  halted     <= halted_r;
-
-  ifd_flush <= mispredict or redir_i or hold_i or hstop_i;
-  dx1_flush <= stall_i or mispredict;
-
-  pc_en <= wload_i or mispredict or redir_i or
-           not (stall_i or hold_i or hstop_i or boot_busy);
+  valid    <= valid_r;
+  vector   <= vector_r;
+  swap_2nd <= swap_r;
+  hold     <= hold_i;
+  inject   <= inject_i;
+  inc      <= inc_i;
+  flush    <= not valid_r or load_use or mispredict;
+  sel_d    <= vector_r or inject_i or
+              (valid_r and (d.jump or (d.is_jcc and predict)));
+  halted   <= halt_r and not mispredict;
 end architecture rtl;

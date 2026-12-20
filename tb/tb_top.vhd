@@ -38,8 +38,6 @@ architecture sim of tb_top is
   signal in_port  : word_t := (others => '0');
   signal out_port : word_t;
   signal regs     : reg_array_t;
-  signal rmap     : rename_map_t;
-  signal R_logical : reg_array_t;
   signal pc_out   : word_t;
   signal sp_out   : word_t;
   signal ccr_out  : std_logic_vector(3 downto 0);
@@ -50,11 +48,6 @@ architecture sim of tb_top is
                              x"00000007", x"0000000C", x"00000004", x"00000001");
 begin
   clk <= not clk after 5 ns;
-
-  rmap <= << signal dut.rename_map : rename_map_t >>;
-  gen_logical_r : for i in 0 to 7 generate
-    R_logical(i) <= regs(to_integer(unsigned(rmap(i))));
-  end generate;
 
   dut : entity work.top
     generic map (PROG => prog_smoke)
@@ -77,7 +70,7 @@ begin
     wait until rising_edge(clk);
     wait until rising_edge(clk);
     wait for 1 ns;
-    check_eq(pc_out, x"00000010", "boot: PC <- M[0]", errs);
+    check_eq(pc_out, x"00000011", "boot: M[0] = 0x10 is fetched, PC is the next address", errs);
 
     while halted /= '1' and cycles < 500 loop
       wait until rising_edge(clk);
@@ -90,8 +83,8 @@ begin
     wait for 1 ns;
 
     for i in 0 to 7 loop
-      check_eq(regs(to_integer(unsigned(rmap(i)))), EXP_R(i), "R" & integer'image(i), errs);
-      check(not is_x(regs(to_integer(unsigned(rmap(i))))), "R" & integer'image(i) & " not X", errs);
+      check_eq(regs(i), EXP_R(i), "R" & integer'image(i), errs);
+      check(not is_x(regs(i)), "R" & integer'image(i) & " not X", errs);
     end loop;
     check_eq(sp_out, x"00000FFF", "SP balanced", errs);
     check_eq(ccr_out, "0000", "CCR", errs);
@@ -105,6 +98,21 @@ begin
     end loop;
     wait for 1 ns;
     check_eq(pc_out, x"0000001A", "PC still frozen", errs);
+    -- a one-cycle reset at any point of the run (and while halted) restarts it
+    for k in 0 to 20 loop
+      reset <= '1'; wait until rising_edge(clk); wait for 1 ns; reset <= '0';
+      for i in 1 to k loop wait until rising_edge(clk); end loop;
+      wait for 1 ns;
+      reset <= '1'; wait until rising_edge(clk); wait for 1 ns; reset <= '0';
+      check_eq(pc_out, x"00000000", "PC after mid-run reset", errs);
+      check_eq(sp_out, x"00000FFF", "SP after mid-run reset", errs);
+      for i in 1 to 40 loop wait until rising_edge(clk); end loop;
+      wait for 1 ns;
+      check(halted = '1', "halted again", errs);
+      for i in 0 to 7 loop
+        check_eq(regs(i), EXP_R(i), "after restart, R" & integer'image(i), errs);
+      end loop;
+    end loop;
     report "tb_top: halted after " & integer'image(cycles) & " cycles after boot";
     finish_tb("tb_top", errs);
     wait;

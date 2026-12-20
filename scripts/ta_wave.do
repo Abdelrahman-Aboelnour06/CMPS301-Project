@@ -28,9 +28,10 @@ add wave -noupdate -label "Interrupt" /tb_system/dut/intr_in
 add wave -noupdate -radix hex -label "IN.port"  /tb_system/dut/in_port
 add wave -noupdate -radix hex -label "Out.port" /tb_system/dut/out_port
 add wave -noupdate -radix hex -label "PC"       /tb_system/dut/pc_out
+add wave -noupdate -radix hex -label "Fetch address" /tb_system/dut/fetch_addr
 add wave -noupdate -radix hex -label "SP"       /tb_system/dut/sp_out
 add wave -noupdate -radix bin -label "Flags(C,N,Z)" /tb_system/dut/ccr_out
-add wave -noupdate -radix hex -label "R0-R7"    /tb_system/R_logical
+add wave -noupdate -radix hex -label "R0-R7"    /tb_system/dut/R_values
 
 run -all
 wave zoom full

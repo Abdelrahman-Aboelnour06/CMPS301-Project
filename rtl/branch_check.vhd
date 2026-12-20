@@ -1,9 +1,5 @@
 -------------------------------------------------------------------------------
--- branch_check.vhd -- X2 resolution of JZ / JN / JC.
--- Every Jcc is statically predicted TAKEN and redirected in D.
---   cond "01" -> Z, "10" -> N, "11" -> C, "00" -> not a Jcc (never mispredicts).
---   * if NOT taken: mispredict = '1' flushes IF/D & D/X1 and reloads saved PC+1.
---   * if TAKEN    : clr_mask clears the tested flag (spec semantics).
+-- branch_check.vhd -- X2: resolve JZ / JN / JC against the CCR.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -11,27 +7,22 @@ use work.cpu_pkg.all;
 
 entity branch_check is
   port (
-    cond       : in  std_logic_vector(1 downto 0);
-    ccr        : in  std_logic_vector(3 downto 0);
+    cond       : in  sel2_t;
+    flags      : in  std_logic_vector(2 downto 0);
+    predicted  : in  std_logic;            -- '1' = was predicted taken in D
     taken      : out std_logic;
-    mispredict : out std_logic;
-    clr_mask   : out std_logic_vector(2 downto 0)
+    mispredict : out std_logic
   );
 end entity branch_check;
 
 architecture rtl of branch_check is
   signal t : std_logic;
 begin
-  t <= ccr(CCR_Z) when cond = COND_Z else
-       ccr(CCR_N) when cond = COND_N else
-       ccr(CCR_C) when cond = COND_C else
-       '0';
-
+  with cond select t <=
+    flags(CCR_Z) when COND_Z,
+    flags(CCR_N) when COND_N,
+    flags(CCR_C) when COND_C,
+    '0'          when others;
   taken      <= t;
-  mispredict <= '1' when (cond /= COND_NONE and t = '0') else '0';
-
-  clr_mask <= "001" when (t = '1' and cond = COND_Z) else
-              "010" when (t = '1' and cond = COND_N) else
-              "100" when (t = '1' and cond = COND_C) else
-              "000";
+  mispredict <= to_sl(cond /= COND_NONE and t /= predicted);
 end architecture rtl;

@@ -21,6 +21,7 @@ use work.cpu_pkg.all;
 use work.tb_pkg.all;
 
 entity tb_hazards is
+  generic (DYNAMIC : boolean := false);
 end entity tb_hazards;
 
 architecture sim of tb_hazards is
@@ -183,9 +184,7 @@ architecture sim of tb_hazards is
   signal reset    : std_logic := '1';
   signal intr     : std_logic_vector(0 to NCORE-1) := (others => '0');
   signal out_port : word_arr_t;
-  type rmap_arr_t  is array (0 to NCORE-1) of rename_map_t;
   signal regs     : regs_arr_t;
-  signal rmaps    : rmap_arr_t;
   signal pc_out   : word_arr_t;
   signal sp_out   : word_arr_t;
   signal ccr_out  : ccr_arr_t;
@@ -196,12 +195,11 @@ begin
 
   cores : for k in 0 to NCORE-1 generate
     dut : entity work.top
-      generic map (PROG => PROGS(k))
+      generic map (PROG => PROGS(k), DYNAMIC_PREDICTION => DYNAMIC)
       port map (clk => clk, reset => reset, intr_in => intr(k),
                 in_port => INPUT(k), out_port => out_port(k),
                 R_values => regs(k), pc_out => pc_out(k), sp_out => sp_out(k),
                 ccr_out => ccr_out(k), halted => halted(k));
-    rmaps(k) <= << signal dut.rename_map : rename_map_t >>;
   end generate;
 
   -- cycle counter (edge index t = 0 is the first edge with reset low)
@@ -216,12 +214,12 @@ begin
     end if;
   end process;
 
-  -- INTR.IN for the "irq" core: one-cycle pulses at t = 30 and t = 120
+  -- INTR.IN for the "irq" core: one-cycle pulses at t = 30 and t = 70
   -- (the interrupt input is a one-cycle pulse; it is latched as pending).
-  intr(3) <= '1' when cycle = 30 or cycle = 120 else '0';
+  intr(3) <= '1' when cycle = 30 or cycle = 70 else '0';
 
   -- The IRQ sampling edge fetches address 22 in both directed programs.
-  intr(4 to 5) <= "11" when cycle = 8 else "00";
+  intr(4 to 5) <= "11" when cycle = 7 else "00";
 
   stim : process
     variable errs : natural := 0;
@@ -242,7 +240,7 @@ begin
     wait for 1 ns;
     for k in 0 to NCORE-1 loop
       for r in 0 to 7 loop
-        check_eq(regs(k)(to_integer(unsigned(rmaps(k)(r)))), EXP_R(k)(r), NAMES(k) & " R" & integer'image(r), errs);
+        check_eq(regs(k)(r), EXP_R(k)(r), NAMES(k) & " R" & integer'image(r), errs);
       end loop;
       check_eq(sp_out(k), x"00000FFF", NAMES(k) & " SP", errs);
       check_eq(ccr_out(k), EXP_CCR(k), NAMES(k) & " CCR", errs);

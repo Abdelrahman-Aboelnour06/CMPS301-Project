@@ -1,16 +1,22 @@
 -------------------------------------------------------------------------------
--- top.vhd -- CMPS 301 six-stage pipelined processor, top-level integrator.
+-- top.vhd -- CMPS 301 six-stage pipelined processor.
 --
---   F  : PC drives RAM Port A; registered RAM output = D-stage instruction.
---   D  : decode, rename_map lookup, regfile read (with W->D write-through),
---        JMP/CALL/INT/vector redirect, Jcc predicted taken, IRQ injection.
---   X1 : X2/M/W forwarding muxes, ALU + 33-bit barrel shifter, CCR update,
---        IN.PORT sample.
---   X2 : LDD/STD address adder, SP read/update, Jcc resolution, flush.
---   M  : RAM Port B access (inputs registered at the X2->M edge), PC load for RET/RTI.
---   W  : register-file write, OUT.PORT write, CCR restore for RTI.
+--   F  : fetch address select, PC, RAM port A (synchronous read)
+--   D  : decode, immediate / link / shift mask, forwarding decisions,
+--        load-use stall, JMP / CALL / INT / predicted Jcc redirect
+--   X1 : register read + forwarding, rotator, ALU, CCR write
+--   X2 : load / store address, stack pointer, Jcc resolution and recovery
+--   M  : RAM port B data, RET / RTI target
+--   W  : register-file and OUT.PORT write
 --
--- Generic PROG gives the initial memory image in simulation.
+-- Generics
+--   PROG               initial memory image (simulation)
+--   DYNAMIC_PREDICTION false = static predict-taken (the ranked build),
+--                      true  = 2-bit dynamic predictor (bonus)
+--   USE_DSP_SHIFT      true  = one DSP block in the shifter (off: the project
+--                      documents do not say whether this is acceptable)
+--   RF_FALLING_WRITE   true  = R0-R7 written on the falling edge, mid-W;
+--                      false = rising edge only, plus a W forwarding path
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -19,7 +25,10 @@ use work.cpu_pkg.all;
 
 entity top is
   generic (
-    PROG : mem_t := MEM_ZERO
+    PROG               : mem_t   := MEM_ZERO;
+    DYNAMIC_PREDICTION : boolean := false;
+    USE_DSP_SHIFT      : boolean := false;
+    RF_FALLING_WRITE   : boolean := true
   );
   port (
     clk      : in  std_logic;
@@ -37,543 +46,371 @@ end entity top;
 
 architecture rtl of top is
 
-  -- ------------------------------------------------------------ Reset / Boot
-  signal boot_busy : std_logic := '1';
+  constant BHT_IDX : positive := 4;        -- 16 two-bit counters
 
-  -- ------------------------------------------------------------ Fetch (F)
-  signal current_pc       : word_t := WORD_ZERO;
-  signal pc_plus_1        : maddr_t := MADDR_ZERO;
-  signal next_pc          : maddr_t := MADDR_ZERO;
-  signal pc_write_enable  : std_logic := '0';
-  signal fetch_ram_addr   : maddr_t := (others => '0');
-  signal fetch_ram_enable : std_logic := '1';
-  signal decode_enable    : std_logic;
-  signal ram_fetch_hold   : std_logic;
-  signal pc_enable_normal : std_logic;
-  signal fetch_ram_data   : word_t := WORD_ZERO;
-  signal instruction_word : word_t := WORD_ZERO;
-  signal vec_fetch_next   : std_logic := '0';
-  signal vec_fetch_r      : std_logic := '0';
+  -- F
+  signal fetch_addr, pc_q       : word_t;
+  signal fetch_en, inc          : std_logic;
 
-  -- ------------------------------------------------------------ IF/D Bus
-  signal ifd_in   : if_d_t := IF_D_NOP;
-  signal if_d_reg : if_d_t := IF_D_NOP;
+  -- D
+  signal ir                     : word_t;                -- RAM port A output
+  signal d                      : dec_t;
+  signal d_valid, d_vector      : std_logic;
+  signal hold, flush, inject    : std_logic;
+  signal swap_2nd, sel_d        : std_logic;
+  signal predict                : std_logic;
+  signal d_ra, d_rb, d_wa       : raddr_t;
+  signal hit_a, hit_b           : std_logic;
+  signal sel_a, sel_b           : opsel_t;
+  signal rd_vec                 : std_logic;
+  signal vec_addr               : sel2_t;
+  signal link                   : std_logic;
+  signal d_aux                  : word_t;
+  signal d_rot                  : rot_t;
+  signal sh_nz, not_use_b       : std_logic;
+  signal d_right                : std_logic;             -- SHR = 010110
 
-  -- ------------------------------------------------------------ Decode (D)
-  signal opcode                    : opcode_t := (others => '0');
-  signal f_rdst                    : raddr_t := "000";
-  signal f_rs1                     : raddr_t := "000";
-  signal f_rs2                     : raddr_t := "000";
-  signal decode_is_real_instr      : std_logic := '0';
-  signal decode_is_vector_word     : std_logic := '0';
-  signal decode_inject_irq         : std_logic := '0';
-  signal ctrl_d                    : ctrl_t := CTRL_NOP;
-  signal dx1_ctrl_d                : dx1_ctrl_t := DX1_CTRL_NOP;
-  signal decode_read_addr_1        : raddr_t := "000";
-  signal decode_fwd_sel_a          : std_logic_vector(1 downto 0) := "00";
-  signal decode_fwd_sel_b          : std_logic_vector(1 downto 0) := "00";
-  signal d_fwd_x2_we1              : std_logic := '0';
-  signal d_fwd_m_we1               : std_logic := '0';
-  signal d_fwd_w_we1               : std_logic := '0';
-  signal decode_read_addr_2        : raddr_t := "000";
-  signal decode_write_addr_1       : raddr_t := "000";
-  signal rename_map                : rename_map_t := RENAME_MAP_RESET;
-  signal decode_flow_redirects     : std_logic := '0';
-  signal decode_operand_b          : word_t := WORD_ZERO;
-  signal decode_aux                : word_t := WORD_ZERO;
-  signal decode_special_target     : maddr_t := MADDR_ZERO;
-  signal decode_use_special        : std_logic := '0';
-  signal decode_branch_target      : maddr_t := MADDR_ZERO;
-  signal decode_redirect_request   : std_logic := '0';
-  signal regs                      : reg_array_t := (others => WORD_ZERO);
+  -- D/X1
+  signal x1                     : dx1_ctl_t := DX1_CTL_NOP;
+  signal x1_wa                  : raddr_t   := "000";
+  signal x1_aux                 : word_t    := WORD_ZERO;
+  signal x1_right               : std_logic := '0';
+  signal x1_sela, x1_selb       : opsel_t   := OPSEL_ZERO;
 
-  -- ------------------------------------------------------------ D/X1 Bus
-  signal dx1_in   : d_x1_t := D_X1_NOP;
-  signal d_x1_reg : d_x1_t := D_X1_NOP;
+  -- X1
+  signal regs                   : reg_array_t;
+  signal op_a, op_b, alu_y      : word_t;
+  signal alu_z, alu_n, alu_c    : std_logic;
+  signal zn_we, c_we, restore   : std_logic;
+  signal flags                  : std_logic_vector(2 downto 0);
 
-  -- ------------------------------------------------------------ Execute-1 (X1)
-  signal regfile_read_data_1                   : word_t := WORD_ZERO;
-  signal regfile_read_data_2                   : word_t := WORD_ZERO;
-  signal forwarded_operand_a                   : word_t := WORD_ZERO;
-  signal forwarded_operand_b                   : word_t := WORD_ZERO;
-  signal x2_fwd_we1                            : std_logic := '0';
-  signal m_fwd_we1                             : std_logic := '0';
-  signal m_is_load                             : std_logic := '0';
-  signal alu_y                                 : word_t := WORD_ZERO;
-  signal alu_z, alu_n, alu_c, alu_cv           : std_logic := '0';
-  signal ccr_zn_we                             : std_logic := '0';
-  signal ccr_c_we                              : std_logic := '0';
-  signal ccr_save                              : std_logic := '0';
-  signal ccr_restore                           : std_logic := '0';
-  signal ccr_clr                               : std_logic_vector(2 downto 0) := "000";
-  signal ccr_val                               : std_logic_vector(3 downto 0) := "0000";
+  -- X1/X2
+  signal x2                     : x1x2_ctl_t := X1X2_CTL_NOP;
+  signal x2_wa                  : raddr_t    := "000";
+  signal x2_res                 : word_t     := WORD_ZERO;
+  signal x2_base, x2_off        : maddr_t    := (others => '0');
 
-  -- ------------------------------------------------------------ X1/X2 Bus
-  signal x1x2_in   : x1_x2_t := X1_X2_NOP;
-  signal x1_x2_reg : x1_x2_t := X1_X2_NOP;
+  -- X2
+  signal x2_predicted, taken    : std_logic;
+  signal mispredict             : std_logic;
+  signal mem_addr               : maddr_t;
+  signal mem_we                 : std_logic;
+  signal sp_q                   : word_t;
 
-  -- ------------------------------------------------------------ Execute-2 (X2)
-  signal execute2_base_12        : maddr_t := MADDR_ZERO;
-  signal execute2_effective_addr : maddr_t := MADDR_ZERO;
-  signal stack_pointer_value     : word_t := SP_RESET;
-  signal stack_pointer_mem_addr  : maddr_t := SP_RESET(MEMINDEX-1 downto 0);
-  signal execute2_mem_addr_12    : maddr_t := MADDR_ZERO;
-  signal x2_sp_dec               : std_logic := '0';
-  signal x2_sp_inc               : std_logic := '0';
-  signal x2_mem_from_sp          : std_logic := '0';
-  signal execute2_mem_write      : std_logic := '0';
-  signal x2_branch_cond          : std_logic_vector(1 downto 0) := COND_NONE;
-  signal mispredict              : std_logic := '0';
+  -- X2/M, M
+  signal m                      : x2m_ctl_t := X2M_CTL_NOP;
+  signal m_wa                   : raddr_t   := "000";
+  signal m_alu                  : word_t    := WORD_ZERO;
+  signal m_ram                  : word_t;                -- RAM port B output
+  signal m_res                  : word_t;
+  signal m_ret                  : std_logic;
 
-  -- ------------------------------------------------------------ X2/M Bus
-  signal x2m_in   : x2_m_t := X2_M_NOP;
-  signal x2_m_reg : x2_m_t := X2_M_NOP;
+  -- M/W, W
+  signal w                      : mw_ctl_t := MW_CTL_NOP;
+  signal w_wa                   : raddr_t  := "000";
+  signal w_res                  : word_t   := WORD_ZERO;
+  signal out_r                  : word_t   := WORD_ZERO;
 
-  -- ------------------------------------------------------------ Memory (M)
-  signal mem_ram_data        : word_t := WORD_ZERO;
-  signal memory_stage_result : word_t := WORD_ZERO;
-
-  -- ------------------------------------------------------------ M/W Bus
-  signal mw_in   : m_w_t := M_W_NOP;
-  signal m_w_reg : m_w_t := M_W_NOP;
-
-  -- ------------------------------------------------------------ Write-Back (W)
-  signal wb_reg_we : std_logic := '0';
-  signal out_r     : word_t := WORD_ZERO;
-
-  -- ------------------------------------------------------------ Hazard & Interrupts
-  signal stall           : std_logic := '0';
-  signal d_redirect      : std_logic := '0';
-  signal w_load          : std_logic := '0';
-  signal halt_stop       : std_logic := '0';
-  signal halted_i        : std_logic := '0';
-  signal ifd_flush       : std_logic := '0';
-  signal dx1_flush       : std_logic := '0';
-  signal irq_front_busy  : std_logic;
-  signal irq_drain       : std_logic;
-  signal irq_block_fetch : std_logic;
+  attribute keep : boolean;
+  attribute keep of link, d_ra  : signal is KEEP_LEVELS;
 
 begin
 
   -- =========================================================================
-  -- 0. RESET / BOOT SEQUENCER
+  -- F: fetch address, PC; unified memory (port A fetch, port B data)
   -- =========================================================================
-  u_reset_fsm : entity work.reset_fsm
+  u_pc : entity work.pc
     port map (
       clk       => clk,
       reset     => reset,
-      boot_busy => boot_busy);
-
-  -- =========================================================================
-  -- 1. FETCH STAGE (F) & IF/D PIPELINE REGISTER
-  -- =========================================================================
-  u_pc_mux : entity work.pc_mux
-    port map (
-      pc_plus1  => pc_plus_1,
-      w_target  => mem_ram_data(MEMINDEX-1 downto 0),
-      x2_target => x1_x2_reg.result_1(MEMINDEX-1 downto 0),
-      d_target  => decode_branch_target,
-      sel_w     => w_load,
+      sel_m     => m_ret,
       sel_x2    => mispredict,
-      sel_d     => d_redirect,
-      pc_next   => next_pc);
+      sel_d     => sel_d,
+      m_target  => m_ram,
+      x2_target => x2_res,
+      d_target  => ir,
+      d_vector  => d_vector,
+      d_rd_vec  => rd_vec,
+      vec_addr  => vec_addr,
+      inc       => inc,
+      fetch     => fetch_addr,
+      pc_q      => pc_q);
 
-  u_pc : entity work.pc
+  fetch_en <= not hold;                    -- a held D keeps its RAM output
+
+  u_mem : entity work.data_mem
+    generic map (INIT => PROG)
     port map (
-      clk      => clk,
-      reset    => reset,
-      en       => pc_write_enable,
-      pc_next  => next_pc,
-      pc_q     => current_pc,
-      pc_plus1 => pc_plus_1);
-
-  -- During IRQ drain, keep the next unfetched PC. Older redirects and
-  -- outstanding interrupt-vector reads still complete.
-  irq_front_busy  <= if_d_reg.is_valid or vec_fetch_r;
-  irq_block_fetch <= irq_drain and not vec_fetch_r;
-  ram_fetch_hold  <= stall or irq_block_fetch or halt_stop;
-  decode_enable   <= not stall and not boot_busy;
-  pc_write_enable <= pc_enable_normal and
-                     (not irq_drain or w_load or mispredict or d_redirect);
-
-  -- Fetch port of the unified RAM: PC[11:0] is the word index, the Port-A
-  -- clock enable is dropped while the fetch is held (stall / IRQ drain / HLT),
-  -- and the registered RAM output is the D-stage instruction word.
-  fetch_ram_addr   <= current_pc(MEMINDEX-1 downto 0);
-  fetch_ram_enable <= not ram_fetch_hold;
-  instruction_word <= fetch_ram_data;
-
-  -- Track whether the word being fetched next cycle is an INT/IRQ vector
-  vec_fetch_next <= '1' when (d_redirect = '1' and
-                              (ctrl_d.flow_op = FLOW_INT or ctrl_d.flow_op = FLOW_HW))
-                    else '0';
-
-  PROC_VEC_FETCH : process (clk)
-  begin
-    if rising_edge(clk) then
-      if reset = '1' then
-        vec_fetch_r <= '0';
-      else
-        vec_fetch_r <= vec_fetch_next;
-      end if;
-    end if;
-  end process;
-
-  ifd_in <= (
-    is_valid            => not irq_block_fetch,
-    is_interrupt_vector => vec_fetch_r);
-
-  u_if_d : entity work.if_d
-    port map (
-      clk   => clk,
-      reset => reset,
-      en    => decode_enable,
-      flush => ifd_flush,
-      d_in  => ifd_in,
-      d_out => if_d_reg);
+      clk    => clk,
+      addr_a => fetch_addr(MEMINDEX-1 downto 0),
+      en_a   => fetch_en,
+      q_a    => ir,
+      addr_b => mem_addr,
+      we_b   => mem_we,
+      din_b  => x2_res,
+      q_b    => m_ram);
 
   -- =========================================================================
-  -- 2. DECODE STAGE (D) & D/X1 PIPELINE REGISTER
+  -- D
   -- =========================================================================
-  opcode <= instruction_word(31 downto 26);
-  f_rdst <= instruction_word(25 downto 23);
-  f_rs1  <= instruction_word(22 downto 20);
-  f_rs2  <= instruction_word(19 downto 17);
-
-  decode_is_real_instr  <= if_d_reg.is_valid and not if_d_reg.is_interrupt_vector;
-  decode_is_vector_word <= if_d_reg.is_valid and if_d_reg.is_interrupt_vector;
-
   u_control : entity work.control
+    port map (opcode => ir(31 downto 26), d => d);
+
+  -- Register fields: [25:23] Rdst, [22:20] Rsrc1, [19:17] Rsrc2.
+  -- SWAP is issued as Rdst <- Rsrc1, then Rsrc1 <- (old) Rdst.
+  -- LDD reads its base register on port B, like STD.
+  d_ra <= ir(25 downto 23) when (d.a_rdst or swap_2nd) = '1' else ir(22 downto 20);
+  d_rb <= ir(22 downto 20) when ir(31) = '1' and ir(28) = '0' else ir(19 downto 17);
+  d_wa <= ir(22 downto 20) when swap_2nd = '1' else ir(25 downto 23);
+
+  -- An empty slot selects aux too: the interrupt micro-op pushes it.
+  not_use_b <= not (d.use_b and d_valid);
+
+  u_fwd_a : entity work.forward_unit
     port map (
-      opcode   => opcode,
-      valid    => decode_is_real_instr,
-      inject   => decode_inject_irq,
-      ctrl_raw => open,
-      ctrl     => ctrl_d,
-      dx1      => dx1_ctrl_d);
+      ra    => d_ra, ext => d.is_in, no_x1 => swap_2nd,
+      x1_we => x1.we, x1_wa => x1_wa,
+      x2_we => x2.we, x2_wa => x2_wa,
+      m_we  => m.we,  m_wa  => m_wa,
+      hit_x1 => hit_a, sel => sel_a);
 
-  PROC_RENAME : process (clk)
-    variable idx_dst, idx_src : integer range 0 to 7;
-    variable tmp              : raddr_t;
-  begin
-    if rising_edge(clk) then
-      if reset = '1' then
-        rename_map <= RENAME_MAP_RESET;
-      elsif decode_is_real_instr = '1' and opcode = OP_SWAP and mispredict = '0' then
-        idx_dst := to_integer(unsigned(f_rdst));
-        idx_src := to_integer(unsigned(f_rs1));
-        tmp     := rename_map(idx_dst);
-        rename_map(idx_dst) <= rename_map(idx_src);
-        rename_map(idx_src) <= tmp;
-      end if;
-    end if;
-  end process;
-
-  decode_read_addr_1  <= rename_map(to_integer(unsigned(f_rdst))) when ctrl_d.read_port_1_uses_rdst = '1'
-                    else rename_map(to_integer(unsigned(f_rs1)));
-  -- LDD reads its base register (Rsrc field) on port 2, so that LDD and STD
-  -- both deliver the base in operand B (no base mux in X2).
-  decode_read_addr_2  <= rename_map(to_integer(unsigned(f_rs1))) when opcode = OP_LDD
-                    else rename_map(to_integer(unsigned(f_rs2)));
-  decode_write_addr_1 <= rename_map(to_integer(unsigned(f_rdst)));
-
-  -- FLOW_JZ..FLOW_HW ("0001".."0111") all redirect in D and pass current_pc on aux
-  decode_flow_redirects <= '1' when (ctrl_d.flow_op(3) = '0' and ctrl_d.flow_op /= FLOW_NONE) else '0';
-
-  decode_aux <= current_pc                            when decode_flow_redirects = '1' else
-                zext16(instruction_word(15 downto 0)) when opcode = OP_LDM else
-                sext16(instruction_word(15 downto 0));
-  -- D redirect target (12-bit RAM index). The vector word read from memory
-  -- and the Jcc/JMP/CALL immediate are both instruction_word[11:0]; only the
-  -- HW-IRQ (M[1]) and software-INT (M[2+index]) vector addresses are constants.
-  decode_use_special    <= '1' when (decode_is_vector_word = '0' and ctrl_d.flow_op(3 downto 1) = "011") else '0';
-  decode_special_target <= x"001" when ctrl_d.flow_op = FLOW_HW else
-                           x"00" & "001" & instruction_word(16);  -- 2 + index
-  decode_branch_target  <= decode_special_target when decode_use_special = '1' else
-                           instruction_word(MEMINDEX-1 downto 0);
-
-  decode_redirect_request <= decode_is_vector_word or decode_flow_redirects;
-
-  wb_reg_we <= '1' when m_w_reg.control = W_REG else '0';
-
-  u_regfile : entity work.regfile
+  u_fwd_b : entity work.forward_unit
     port map (
-      clk      => clk,
-      reset    => reset,
-      ra1      => decode_read_addr_1,
-      ra2      => decode_read_addr_2,
-      rd1      => regfile_read_data_1,
-      rd2      => regfile_read_data_2,
-      wa1      => m_w_reg.write_addr_1,
-      wd1      => m_w_reg.result_1,
-      we1      => wb_reg_we,
-      regs_out => regs);
-
-  u_intr_fsm : entity work.intr_fsm
-    port map (
-      clk          => clk,
-      reset        => reset,
-      intr_in      => intr_in,
-      front_busy   => irq_front_busy,
-      halted       => halted_i,
-      x1_op        => d_x1_reg.control.x2_op,
-      x2_op        => x1_x2_reg.control,
-      m_op         => x2_m_reg.control,
-      w_op         => m_w_reg.control,
-      boot_busy    => boot_busy,
-      inject       => decode_inject_irq,
-      calm         => open,
-      drain        => irq_drain,
-      intr_pending => open);
+      ra    => d_rb, ext => not_use_b, no_x1 => '0',
+      x1_we => x1.we, x1_wa => x1_wa,
+      x2_we => x2.we, x2_wa => x2_wa,
+      m_we  => m.we,  m_wa  => m_wa,
+      hit_x1 => hit_b, sel => sel_b);
 
   u_hazard : entity work.hazard_unit
     port map (
-      clk            => clk,
-      reset          => reset,
-      d_flow         => ctrl_d.flow_op,
-      d_use_a        => ctrl_d.reads_operand_a,
-      d_use_b        => ctrl_d.reads_operand_b,
-      d_ra1          => decode_read_addr_1,
-      d_ra2          => decode_read_addr_2,
-      d_redirect_req => decode_redirect_request,
-      x1_op          => d_x1_reg.control.x2_op,
-      x1_wa1         => d_x1_reg.write_addr_1,
-      x2_op          => x1_x2_reg.control,
-      m_op           => x2_m_reg.control,
-      mispredict     => mispredict,
-      boot_busy      => boot_busy,
-      stall          => stall,
-      d_redirect     => d_redirect,
-      w_load         => w_load,
-      halt_stop      => halt_stop,
-      halted         => halted_i,
-      ifd_flush      => ifd_flush,
-      dx1_flush      => dx1_flush,
-      pc_en          => pc_enable_normal);
+      clk        => clk,
+      reset      => reset,
+      intr_in    => intr_in,
+      d          => d,
+      predict    => predict,
+      hit_a      => hit_a,
+      hit_b      => hit_b,
+      x1_ld      => x1.ld,
+      x1_cond    => x1.cond,
+      mispredict => mispredict,
+      m_ret      => m_ret,
+      valid      => d_valid,
+      swap_2nd   => swap_2nd,
+      hold       => hold,
+      flush      => flush,
+      inject     => inject,
+      sel_d      => sel_d,
+      vector     => d_vector,
+      inc        => inc,
+      halted     => halted);
 
-  decode_operand_b <= regfile_read_data_2 when ctrl_d.reads_operand_b = '1' else decode_aux;
+  -- Vector address: M[1] for the hardware interrupt, M[2 + index] for INT.
+  -- (A vector word in D is data: its upper bits must not be read as an opcode.)
+  rd_vec      <= inject or (d.int and not d_vector);
+  vec_addr(1) <= not inject;
+  vec_addr(0) <= inject or ir(16);
 
-  dx1_in <= (
-    control      => dx1_ctrl_d,
-    operand_a    => regfile_read_data_1,
-    operand_b    => decode_operand_b,
-    fwd_sel_a    => decode_fwd_sel_a,
-    fwd_sel_b    => decode_fwd_sel_b,
-    write_addr_1 => decode_write_addr_1,
-    offset       => instruction_word(MEMINDEX-1 downto 0));
+  -- aux carries the PC for everything that may need to come back to it: the
+  -- return address, or the fall-through address of a jump predicted taken. A
+  -- jump predicted not taken carries its target instead.
+  link <= not d_valid or d.jump or (d.is_jcc and predict);
 
-  u_d_x1 : entity work.d_x1
+  d_right <= not ir(26);
+
+  u_imm : entity work.imm_gen
     port map (
-      clk   => clk,
-      reset => reset,
-      en    => '1',
-      flush => dx1_flush,
-      d_in  => dx1_in,
-      d_out => d_x1_reg);
+      pc      => pc_q,
+      imm     => ir(15 downto 0),
+      use_pc  => link,
+      is_sh   => d.is_sh,
+      is_inc  => d.is_inc,
+      is_iadd => d.is_iadd,
+      right   => d_right,
+      aux     => d_aux,
+      rot     => d_rot,
+      sh_nz   => sh_nz);
+
+  PROC_D_X1 : process (clk)
+  begin
+    if rising_edge(clk) then
+      x1.fn    <= d.fn;
+      x1.rot   <= ROT_NONE;
+      if d.is_sh = '1' then
+        x1.rot <= d_rot;
+      end if;
+      x1.sh    <= d.is_sh;
+      x1.zn_we <= d.zn_we;
+      x1.c_we  <= d.c_we and (sh_nz or not d.is_sh);   -- shift by 0 keeps C
+      x1.rti   <= d.rti;
+      x1.isr   <= d.int;
+      x1.cond  <= ir(27 downto 26) and (d.is_jcc & d.is_jcc);
+      x1.we    <= d.we;
+      x1.ld    <= d.ld;
+      x1.outp  <= d.outp;
+      x1.store <= d.store;
+      x1.dec   <= d.dec;
+      x1.inc   <= d.inc;
+      if reset = '1' or flush = '1' then
+        x1     <= DX1_CTL_NOP;
+        x1.isr <= inject and not reset;    -- interrupt micro-op: push aux = PC
+        x1.dec <= inject and not reset;
+      end if;
+      x1_wa    <= d_wa;
+      x1_aux   <= d_aux;
+      x1_right <= d_right;
+      x1_sela  <= sel_a;
+      x1_selb  <= sel_b;
+    end if;
+  end process;
 
   -- =========================================================================
-  -- 3. EXECUTE-1 STAGE (X1) & X1/X2 PIPELINE REGISTER
+  -- X1
   -- =========================================================================
-  x2_fwd_we1 <= '1' when x1_x2_reg.control = X2_WB_ALU else '0';
-  m_fwd_we1  <= '1' when (x2_m_reg.control = M_WB_ALU or x2_m_reg.control = M_WB_LOAD) else '0';
-  m_is_load  <= '1' when x2_m_reg.control = M_WB_LOAD else '0';
-
-  -- Forward selects are decided in D, one cycle early: the X1/X2/M stages
-  -- never stall, so whatever is in X1/X2/M now is in X2/M/W next cycle.
-  d_fwd_x2_we1 <= '1' when d_x1_reg.control.x2_op = X2_WB_ALU else '0';
-  d_fwd_m_we1  <= '1' when (to_m_op(x1_x2_reg.control) = M_WB_ALU or
-                            to_m_op(x1_x2_reg.control) = M_WB_LOAD) else '0';
-  d_fwd_w_we1  <= '1' when to_w_op(x2_m_reg.control) = W_REG else '0';
-
-  u_forward_sel : entity work.forward_unit
+  u_regfile : entity work.regfile
+    generic map (FALLING_WRITE => RF_FALLING_WRITE)
     port map (
-      ra1     => decode_read_addr_1,
-      ra2     => decode_read_addr_2,
-      use_a   => ctrl_d.reads_operand_a,
-      use_b   => ctrl_d.reads_operand_b,
-      rf_a    => WORD_ZERO,
-      rf_b    => WORD_ZERO,
-      x2_we1  => d_fwd_x2_we1,
-      x2_wa1  => d_x1_reg.write_addr_1,
-      x2_res1 => WORD_ZERO,
-      m_we1   => d_fwd_m_we1,
-      m_wa1   => x1_x2_reg.write_addr_1,
-      m_res1  => WORD_ZERO,
-      w_we1   => d_fwd_w_we1,
-      w_wa1   => x2_m_reg.write_addr_1,
-      w_res1  => WORD_ZERO,
-      fa      => open,
-      fb      => open,
-      sel_a   => decode_fwd_sel_a,
-      sel_b   => decode_fwd_sel_b);
+      clk => clk, reset => reset,
+      we => w.we, wa => w_wa, wd => w_res, regs => regs);
 
-  -- X1 operand muxes driven by the registered selects
-  with d_x1_reg.fwd_sel_a select forwarded_operand_a <=
-    x1_x2_reg.result_1  when "01",
-    memory_stage_result when "10",
-    m_w_reg.result_1    when "11",
-    d_x1_reg.operand_a  when others;
-  with d_x1_reg.fwd_sel_b select forwarded_operand_b <=
-    x1_x2_reg.result_1  when "01",
-    memory_stage_result when "10",
-    m_w_reg.result_1    when "11",
-    d_x1_reg.operand_b  when others;
+  u_op_a : entity work.operand_mux
+    generic map (W_BYPASS => not RF_FALLING_WRITE)
+    port map (
+      regs => regs, x2_res => x2_res, m_res => m_res, w_res => w_res,
+      ext => in_port, sel => x1_sela, y => op_a);
+
+  u_op_b : entity work.operand_mux
+    generic map (W_BYPASS => not RF_FALLING_WRITE)
+    port map (
+      regs => regs, x2_res => x2_res, m_res => m_res, w_res => w_res,
+      ext => x1_aux, sel => x1_selb, y => op_b);
 
   u_alu : entity work.alu
+    generic map (USE_DSP_SHIFT => USE_DSP_SHIFT)
     port map (
-      a       => forwarded_operand_a,
-      b       => forwarded_operand_b,
-      in_port => in_port,
-      shamt   => d_x1_reg.offset(4 downto 0),
-      op      => d_x1_reg.control.alu_operation,
-      y       => alu_y,
-      z       => alu_z,
-      n       => alu_n,
-      c       => alu_c,
-      cv      => alu_cv);
+      a => op_a, b => op_b, fn => x1.fn, rot => x1.rot,
+      sh => x1.sh, right => x1_right,
+      y => alu_y, z => alu_z, n => alu_n, c => alu_c);
 
-  ccr_zn_we   <= alu_updates_zn(d_x1_reg.control.alu_operation);
-  ccr_c_we    <= alu_cv;
-  ccr_save    <= '1' when x1_x2_reg.control = X2_ISR else '0';
-  ccr_restore <= '1' when m_w_reg.control  = W_RTI  else '0';
+  zn_we   <= x1.zn_we and not mispredict;
+  c_we    <= x1.c_we  and not mispredict;
+  restore <= x1.rti   and not mispredict;
 
   u_ccr : entity work.ccr
     port map (
-      clk        => clk,
-      reset      => reset,
-      z_in       => alu_z,
-      n_in       => alu_n,
-      c_in       => alu_c,
-      zn_we      => ccr_zn_we,
-      c_we       => ccr_c_we,
-      clr_mask   => ccr_clr,
-      save       => ccr_save,
-      restore    => ccr_restore,
-      ccr_out    => ccr_val,
-      shadow_out => open);
+      clk => clk, reset => reset,
+      z => alu_z, n => alu_n, c => alu_c,
+      zn_we => zn_we, c_we => c_we, cond => x2.cond,
+      save => x2.isr, restore => restore, flags => flags);
 
-  x1x2_in <= (
-    control      => d_x1_reg.control.x2_op,
-    result_1     => alu_y,
-    base_b       => forwarded_operand_b(MEMINDEX-1 downto 0),
-    offset       => d_x1_reg.offset,
-    write_addr_1 => d_x1_reg.write_addr_1);
-
-  u_x1_x2 : entity work.x1_x2
-    port map (
-      clk   => clk,
-      reset => reset,
-      en    => '1',
-      flush => '0',
-      d_in  => x1x2_in,
-      d_out => x1_x2_reg);
+  PROC_X1_X2 : process (clk)
+  begin
+    if rising_edge(clk) then
+      if reset = '1' or mispredict = '1' then
+        x2 <= X1X2_CTL_NOP;
+      else
+        x2 <= (isr => x1.isr, cond => x1.cond, we => x1.we, ld => x1.ld,
+               outp => x1.outp, store => x1.store, dec => x1.dec, inc => x1.inc);
+      end if;
+      x2_wa   <= x1_wa;
+      x2_res  <= alu_y;
+      x2_base <= op_b(MEMINDEX-1 downto 0);
+      x2_off  <= x1_aux(MEMINDEX-1 downto 0);
+    end if;
+  end process;
 
   -- =========================================================================
-  -- 4. EXECUTE-2 STAGE (X2) & X2/M PIPELINE REGISTER
+  -- X2
   -- =========================================================================
-  execute2_base_12     <= x1_x2_reg.base_b;
-
-  u_addr_adder : entity work.addr_adder
+  u_branch : entity work.branch_check
     port map (
-      base   => execute2_base_12,
-      offset => x1_x2_reg.offset,
-      ea     => execute2_effective_addr);
-
-  x2_sp_dec      <= '1' when (x1_x2_reg.control = X2_PUSH or x1_x2_reg.control = X2_ISR) else '0';
-  x2_sp_inc      <= '1' when (x1_x2_reg.control = X2_RET  or x1_x2_reg.control = X2_POP or
-                              x1_x2_reg.control = X2_RTI) else '0';
-  x2_mem_from_sp <= x2_sp_dec or x2_sp_inc;
+      cond => x2.cond, flags => flags, predicted => x2_predicted,
+      taken => taken, mispredict => mispredict);
 
   u_sp : entity work.sp_unit
     port map (
-      clk   => clk,
-      reset => reset,
-      dec   => x2_sp_dec,
-      inc   => x2_sp_inc,
-      sp    => stack_pointer_value,
-      addr  => stack_pointer_mem_addr);
+      clk => clk, reset => reset, dec => x2.dec, inc => x2.inc,
+      base => x2_base, offset => x2_off, sp => sp_q, addr => mem_addr);
 
-  execute2_mem_addr_12 <= stack_pointer_mem_addr when x2_mem_from_sp = '1'
-                          else execute2_effective_addr;
-  execute2_mem_write   <= '1' when (reset = '0' and
-                                    (x1_x2_reg.control = X2_STD or x2_sp_dec = '1')) else '0';
+  mem_we <= (x2.store or x2.dec) and not reset;
 
-  x2_branch_cond <= x1_x2_reg.control(1 downto 0) when x1_x2_reg.control(3 downto 2) = "11"
-                    else COND_NONE;
+  static_bp : if not DYNAMIC_PREDICTION generate
+    predict      <= '1';                   -- conditional jumps predicted taken
+    x2_predicted <= '1';
+  end generate;
 
-  u_branch : entity work.branch_check
-    port map (
-      cond       => x2_branch_cond,
-      ccr        => ccr_val,
-      taken      => open,
-      mispredict => mispredict,
-      clr_mask   => ccr_clr);
+  dynamic_bp : if DYNAMIC_PREDICTION generate
+    signal p1, p2 : std_logic := '1';
+    signal i1, i2 : std_logic_vector(BHT_IDX-1 downto 0) := (others => '0');
+    signal upd    : std_logic;
+  begin
+    upd <= to_sl(x2.cond /= COND_NONE);
+    u_bp : entity work.branch_predictor
+      generic map (IDX => BHT_IDX)
+      port map (
+        clk => clk, reset => reset,
+        rd_idx => pc_q(BHT_IDX-1 downto 0), predict => predict,
+        we => upd, wr_idx => i2, taken => taken);
+    process (clk)
+    begin
+      if rising_edge(clk) then
+        p1 <= predict;  i1 <= pc_q(BHT_IDX-1 downto 0);
+        p2 <= p1;       i2 <= i1;
+      end if;
+    end process;
+    x2_predicted <= p2;
+  end generate;
 
-  u_mem : entity work.data_mem
-    generic map (
-      INIT => PROG)
-    port map (
-      clk    => clk,
-      addr_a => fetch_ram_addr,
-      en_a   => fetch_ram_enable,
-      q_a    => fetch_ram_data,
-      addr_b => execute2_mem_addr_12,
-      we_b   => execute2_mem_write,
-      din_b  => x1_x2_reg.result_1,
-      q_b    => mem_ram_data);
-
-  x2m_in <= (
-    control      => to_m_op(x1_x2_reg.control),
-    result_1     => x1_x2_reg.result_1,
-    write_addr_1 => x1_x2_reg.write_addr_1);
-
-  u_x2_m : entity work.x2_m
-    port map (
-      clk   => clk,
-      reset => reset,
-      en    => '1',
-      flush => '0',
-      d_in  => x2m_in,
-      d_out => x2_m_reg);
+  PROC_X2_M : process (clk)
+  begin
+    if rising_edge(clk) then
+      if reset = '1' then
+        m <= X2M_CTL_NOP;
+      else
+        m <= (we => x2.we, ld => x2.ld, outp => x2.outp);
+      end if;
+      m_wa  <= x2_wa;
+      m_alu <= x2_res;
+    end if;
+  end process;
 
   -- =========================================================================
-  -- 5. MEMORY STAGE (M) & M/W PIPELINE REGISTER
+  -- M
   -- =========================================================================
-  memory_stage_result <= mem_ram_data when m_is_load = '1' else x2_m_reg.result_1;
+  m_res <= m_ram when m.ld = '1' else m_alu;
+  m_ret <= m.ld and not m.we;              -- RET / RTI: the RAM word is the PC
 
-  mw_in <= (
-    control      => to_w_op(x2_m_reg.control),
-    result_1     => memory_stage_result,
-    write_addr_1 => x2_m_reg.write_addr_1);
-
-  u_m_w : entity work.m_w
-    port map (
-      clk   => clk,
-      reset => reset,
-      en    => '1',
-      flush => '0',
-      d_in  => mw_in,
-      d_out => m_w_reg);
+  PROC_M_W : process (clk)
+  begin
+    if rising_edge(clk) then
+      if reset = '1' then
+        w <= MW_CTL_NOP;
+      else
+        w <= (we => m.we, outp => m.outp);
+      end if;
+      w_wa  <= m_wa;
+      w_res <= m_res;
+    end if;
+  end process;
 
   -- =========================================================================
-  -- 6. WRITE-BACK STAGE (W) & ARCHITECTURAL OUTPUTS
+  -- W (the register file is written by u_regfile)
   -- =========================================================================
   PROC_OUT_PORT : process (clk)
   begin
     if rising_edge(clk) then
       if reset = '1' then
         out_r <= WORD_ZERO;
-      elsif m_w_reg.control = W_OUT then
-        out_r <= m_w_reg.result_1;
+      elsif w.outp = '1' then
+        out_r <= w_res;
       end if;
     end if;
   end process;
 
   out_port <= out_r;
   R_values <= regs;
-  pc_out   <= current_pc;
-  sp_out   <= stack_pointer_value;
-  ccr_out  <= ccr_val;
-  halted   <= halted_i;
+  pc_out   <= pc_q;
+  sp_out   <= sp_q;
+  ccr_out  <= '0' & flags;
 
 end architecture rtl;

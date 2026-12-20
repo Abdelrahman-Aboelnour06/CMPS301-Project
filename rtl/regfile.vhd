@@ -1,12 +1,11 @@
 -------------------------------------------------------------------------------
--- regfile.vhd -- 8 x 32 flip-flop register file.
---   * two asynchronous read ports, no bypass logic,
---   * one write port clocked on the FALLING edge: the W-stage result is
---     written in the first half of the cycle and read by D in the second
---     half (classic write-first-half / read-second-half register file),
---   * synchronous reset (also on the falling edge) clears all registers.
--- SWAP exchanges logical-to-physical mappings in Decode (top.vhd).
--- Implemented in logic (ramstyle "logic"), never in M10K blocks.
+-- regfile.vhd -- R0-R7, 8 x 32 flip-flops, one write port, all registers
+-- visible (the read multiplexers are in operand_mux.vhd).
+--   FALLING_WRITE = true  : written in the middle of the W cycle, so X1 reads
+--                           the new value in the second half of that cycle.
+--   FALLING_WRITE = false : written at the end of W; top.vhd then adds a W
+--                           forwarding path.
+-- Never mapped to RAM blocks (ramstyle "logic").
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -14,42 +13,49 @@ use ieee.numeric_std.all;
 use work.cpu_pkg.all;
 
 entity regfile is
+  generic (
+    FALLING_WRITE : boolean := true
+  );
   port (
-    clk      : in  std_logic;
-    reset    : in  std_logic;
-    ra1      : in  raddr_t;
-    ra2      : in  raddr_t;
-    rd1      : out word_t;
-    rd2      : out word_t;
-    wa1      : in  raddr_t;
-    wd1      : in  word_t;
-    we1      : in  std_logic;
-    regs_out : out reg_array_t
+    clk   : in  std_logic;
+    reset : in  std_logic;
+    we    : in  std_logic;
+    wa    : in  raddr_t;
+    wd    : in  word_t;
+    regs  : out reg_array_t
   );
 end entity regfile;
 
 architecture rtl of regfile is
-  signal regs : reg_array_t := (others => (others => '0'));
+  signal r : reg_array_t := (others => WORD_ZERO);
   attribute ramstyle : string;
-  attribute ramstyle of regs : signal is "logic";
+  attribute ramstyle of r : signal is "logic";
 begin
-
-  process (clk)
-  begin
-    if falling_edge(clk) then
-      if reset = '1' then
-        regs <= (others => (others => '0'));
-      else
-        if we1 = '1' then
-          regs(to_integer(unsigned(wa1))) <= wd1;
+  fall : if FALLING_WRITE generate
+    process (clk)
+    begin
+      if falling_edge(clk) then
+        if reset = '1' then
+          r <= (others => WORD_ZERO);
+        elsif we = '1' then
+          r(to_integer(unsigned(wa))) <= wd;
         end if;
       end if;
-    end if;
-  end process;
+    end process;
+  end generate;
 
-  rd1 <= regs(to_integer(unsigned(ra1)));
+  rise : if not FALLING_WRITE generate
+    process (clk)
+    begin
+      if rising_edge(clk) then
+        if reset = '1' then
+          r <= (others => WORD_ZERO);
+        elsif we = '1' then
+          r(to_integer(unsigned(wa))) <= wd;
+        end if;
+      end if;
+    end process;
+  end generate;
 
-  rd2 <= regs(to_integer(unsigned(ra2)));
-
-  regs_out <= regs;
+  regs <= r;
 end architecture rtl;

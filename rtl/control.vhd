@@ -1,12 +1,16 @@
 -------------------------------------------------------------------------------
 -- control.vhd -- opcode decoder (combinational, D stage).
--- The outputs describe the opcode only; the hazard unit and the D/X1 flush
--- decide whether the word is a real instruction.
 --
--- Opcode bit 3 separates only IADD (011000) from MOV (010000). It is ignored
--- everywhere else, so nearly every output is a function of the same five bits
--- (two per ALM). Consequence: an undefined opcode behaves like the defined one
--- it aliases, or like NOP. The assembler cannot produce undefined opcodes.
+-- The 7-bit opcodes in cpu_pkg.vhd were chosen by a search (docs/ISA.md) for
+-- the cheapest decoder, so every output depends on only a few opcode bits. The
+-- equations below are the minimised functions; tb_control checks each output
+-- for all 29 instructions against the instruction table.
+--
+--   * The outputs describe the opcode only. Whether the word is a real
+--     instruction is decided by the hazard unit and the D/X1 flush.
+--   * Outputs that do not matter for an instruction are not specified (for
+--     example fn of JMP), and neither is the effect of an undefined opcode. The
+--     assembler cannot produce one. The all-zero word is NOP.
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -20,81 +24,33 @@ entity control is
 end entity control;
 
 architecture rtl of control is
+  alias k : opcode_t is opcode;
 begin
-  process (opcode)
-    variable c : dec_t;
-    variable k : opcode_t;
-  begin
-    k := opcode(5 downto 4) & '0' & opcode(2 downto 0);
-    c := (fn => FN_PASSB, others => '0');
-    case k is
-      when OP_NOT =>
-        c.use_a := '1'; c.a_rdst := '1'; c.fn := FN_NOT;
-        c.zn_we := '1'; c.we := '1';
-      when OP_INC =>
-        c.use_a := '1'; c.a_rdst := '1'; c.fn := FN_INC; c.is_inc := '1';
-        c.zn_we := '1'; c.c_we := '1'; c.we := '1';
-      when OP_OUT =>
-        c.use_a := '1'; c.fn := FN_PASSA; c.outp := '1';
-      when OP_IN =>
-        c.is_in := '1'; c.fn := FN_PASSA; c.we := '1';
-      when OP_SETC =>
-        c.fn := FN_SETC; c.c_we := '1';
-      when OP_HLT =>
-        c.halt := '1';
-      when OP_MOV =>                       -- and IADD
-        c.use_a := '1'; c.we := '1';
-        if opcode(3) = '0' then
-          c.fn := FN_PASSA;
-        else
-          c.fn := FN_ADD; c.zn_we := '1'; c.c_we := '1';
-        end if;
-      when OP_SWAP =>
-        -- two register moves, issued back to back (see top.vhd)
-        c.use_a := '1'; c.fn := FN_PASSA; c.we := '1'; c.swap := '1';
-      when OP_ADD =>
-        c.use_a := '1'; c.use_b := '1'; c.fn := FN_ADD;
-        c.zn_we := '1'; c.c_we := '1'; c.we := '1';
-      when OP_SUB =>
-        c.use_a := '1'; c.use_b := '1'; c.fn := FN_SUB;
-        c.zn_we := '1'; c.c_we := '1'; c.we := '1';
-      when OP_AND =>
-        c.use_a := '1'; c.use_b := '1'; c.fn := FN_AND;
-        c.zn_we := '1'; c.we := '1';
-      when OP_CMP =>
-        c.use_a := '1'; c.use_b := '1'; c.fn := FN_SUB;
-        c.zn_we := '1'; c.c_we := '1';
-      when OP_SHR | OP_SHL =>
-        -- rotate, then AND with the mask that D puts on operand B;
-        -- C is written only for a non-zero amount (gated in top.vhd)
-        c.use_a := '1'; c.a_rdst := '1'; c.fn := FN_AND; c.is_sh := '1';
-        c.zn_we := '1'; c.c_we := '1'; c.we := '1';
-      when OP_PUSH =>
-        c.use_a := '1'; c.fn := FN_PASSA; c.dec := '1';
-      when OP_POP =>
-        c.we := '1'; c.ld := '1'; c.inc := '1';
-      when OP_LDM =>
-        c.we := '1';
-      when OP_LDD =>
-        c.use_b := '1'; c.we := '1'; c.ld := '1';
-      when OP_STD =>
-        c.use_a := '1'; c.use_b := '1'; c.fn := FN_PASSA; c.store := '1';
-      when OP_JMP =>
-        c.jump := '1';
-      when OP_JZ | OP_JN | OP_JC =>
-        c.is_jcc := '1';
-      when OP_CALL =>
-        c.jump := '1'; c.dec := '1';
-      when OP_RET =>
-        c.ret := '1'; c.ld := '1'; c.inc := '1';
-      when OP_RTI =>
-        c.ret := '1'; c.ld := '1'; c.inc := '1'; c.rti := '1';
-      when OP_INT =>
-        c.jump := '1'; c.int := '1'; c.dec := '1';
-      when others =>
-        null;                              -- NOP
-    end case;
-    c.is_iadd := opcode(3);                -- sign-extend the immediate
-    d <= c;
-  end process;
+  d.use_a   <= k(2);
+  d.use_b   <= (k(1) and k(6) and not k(4)) or (k(2) and k(4));
+  d.swap    <= k(0) and not k(1);
+  d.halt    <= k(5) and not k(1);
+  d.ret     <= k(5) and k(6);
+  d.int     <= k(3) and k(6);
+  d.redir   <= k(3) and not k(2);
+  d.link    <= k(3);
+  d.is_in   <= not k(2);
+  d.is_iadd <= k(5);
+  d.is_sh   <= k(1) and k(2) and not k(3) and not k(5);
+  d.right   <= not k(0);
+  d.zn_we   <= k(1) and k(2);
+  d.c_we    <= (k(1) and not k(3) and not k(4) and not k(6)) or (k(4) and k(5) and not k(6));
+  d.we      <= (k(2) and k(3) and k(4) and not k(5)) or (k(2) and k(5) and not k(3)) or (k(2) and k(5) and not k(4)) or (k(2) and not k(3) and not k(4) and not k(6)) or (k(4) and not k(2) and not k(3) and not k(5)) or (k(6) and not k(2) and not k(3) and not k(5));
+  d.ld      <= k(1) and k(6);
+  d.outp    <= k(2) and k(6);
+  d.store   <= k(4) and not k(1);
+  d.dec     <= k(3) and not k(1);
+  d.inc     <= k(4) and k(6);
+  d.rti     <= k(0) and k(6);
+  d.fn(3)   <= (k(2) and k(3) and not k(0)) or (k(2) and not k(5)) or (not k(0) and not k(3) and not k(5));
+  d.fn(2)   <= k(5);
+  d.fn(1)   <= (k(0) and k(2) and k(4)) or (k(2) and not k(1)) or (not k(0) and not k(2) and not k(3)) or (not k(2) and not k(3) and not k(4));
+  d.fn(0)   <= k(0) and k(5);
+  d.cond(1) <= k(0) and k(3) and not k(2);
+  d.cond(0) <= k(3) and k(4) and not k(2);
 end architecture rtl;

@@ -32,24 +32,28 @@ def build(work, files):
     r = sh('ghdl', '-a', '--std=08', '--workdir=' + work, *files)
     if r.returncode: sys.exit(r.stderr)
 
-def run(work, p, inp, *g):
-    r = sh('ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_system', '-gMEM_FILE=programs/%s.mem' % p,
+def run(work, p, inp, *g, dir='programs'):
+    r = sh('ghdl', '-r', '--std=08', '--workdir=' + work, 'tb_system', '-gMEM_FILE=%s/%s.mem' % (dir, p),
            '-gGOLDEN_FILE=programs/%s.golden' % p, '-gIN_VALUE=' + inp, '--ieee-asserts=disable-at-0', '--assert-level=error', *g)
     m = re.search(r'halted after (\d+)', r.stdout)
     return int(m.group(1)) - 2, 'PASS' in r.stdout
 
-ap = argparse.ArgumentParser(); ap.add_argument('--base', default='73bff10'); a = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument('--base', default='73bff10')
+# last commit whose program images use the original 6-bit-opcode encoding
+ap.add_argument('--old-programs', default='6521eee'); a = ap.parse_args()
 os.makedirs(ROOT + '/build/base/src', exist_ok=True); old = []
 for f in ['rtl/%s.vhd' % x for x in OLD] + ['tb/tb_pkg.vhd', 'tb/tb_system.vhd']:
     r = sh('git', 'show', a.base + ':' + f); p = 'build/base/src/' + os.path.basename(f); old.append(p)
     open(ROOT + '/' + p, 'w').write(r.stdout)
 build('build/base', old)
+for p, _ in PROGS:
+    open(ROOT + '/build/base/src/%s.mem' % p, 'w').write(sh('git', 'show', '%s:programs/%s.mem' % (a.old_programs, p)).stdout)
 build('build/cpi', ['rtl/%s.vhd' % x for x in NEW] + ['tb/tb_pkg.vhd', 'tb/tb_system.vhd'])
 print('%-9s %6s | %13s | %13s | %13s' % ('program', 'instr', 'original', 'static', 'dynamic'))
 tot = [0]*4; ok = True
 for p, inp in PROGS:
     n = Cpu(load(ROOT + '/programs/%s.mem' % p), int(inp, 16)).run(100000).count
-    r = [run('build/base', p, inp), run('build/cpi', p, inp), run('build/cpi', p, inp, '-gDYNAMIC=true')]
+    r = [run('build/base', p, inp, dir='build/base/src'), run('build/cpi', p, inp), run('build/cpi', p, inp, '-gDYNAMIC=true')]
     print('%-9s %6d | ' % (p, n) + ' | '.join('%5d  %.3f%s' % (c, c / n, '  ' if g else ' !') for c, g in r))
     ok &= all(g for _, g in r); tot = [tot[0] + n] + [t + c for t, (c, _) in zip(tot[1:], r)]
 print('%-9s %6d | ' % ('total', tot[0]) + ' | '.join('%5d  %.3f  ' % (c, c / tot[0]) for c in tot[1:]))

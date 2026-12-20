@@ -50,7 +50,7 @@ Reproduce with `python3 verify/cpi.py`. Lost cycles per event:
 
 **Interrupt without a full drain.** The micro-op enters the first empty D slot that has no unresolved jump ahead of it. Instructions already fetched still finish first, because the pipeline is in order.
 
-**Five-bit decoder.** Opcode bit 3 only separates IADD from MOV. Undefined opcodes now alias to defined ones; the assembler cannot produce them.
+**Instruction format chosen for the hardware.** See `ISA.md`.
 
 ## 4. Requirements check
 
@@ -68,7 +68,7 @@ Reproduce with `python3 verify/cpi.py`. Lost cycles per event:
 | Return address after a branch resolved during an interrupt (37) | Yes, checked at every interrupt cycle |
 | Wrong-path HLT has no effect (53); interrupt while halted ignored (39) | Yes |
 | Static build selectable, same RTL (PDF, 43) | `DYNAMIC_PREDICTION = false` is the default |
-| Assembler unchanged (28, 40) | Yes |
+| Assembler is one-to-one (28, 40) | Yes. This branch changes only the bit layout, see `ISA.md` |
 | Reset clears R0–R7 with everything else | Yes, for any pulse that covers a rising clock edge, in both register-file versions |
 
 ### To ask the TA

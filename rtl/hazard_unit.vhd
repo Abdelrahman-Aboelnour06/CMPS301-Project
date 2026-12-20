@@ -105,6 +105,6 @@ begin
   inc      <= inc_i;
   flush    <= not valid_r or load_use or mispredict;
   sel_d    <= vector_r or inject_i or
-              (valid_r and (d.jump or (d.is_jcc and predict)));
+              (valid_r and d.redir and (predict or not (d.cond(1) or d.cond(0))));
   halted   <= halt_r and not mispredict;
 end architecture rtl;

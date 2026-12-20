@@ -21,12 +21,12 @@ architecture sim of tb_alu is
   signal rot, rx : rot_t;
   signal nz, right, upc, z, n, c, z2, n2, c2 : std_logic;
 begin
-  right <= not op(0);
-  upc   <= d.jump;
+  right <= d.right;
+  upc   <= d.link;
   opb   <= b when d.use_b = '1' else aux;
   rx    <= rot when d.is_sh = '1' else ROT_NONE;
   u_c : entity work.control port map (op, d);
-  u_i : entity work.imm_gen port map (pc, imm, upc, d.is_sh, d.is_inc, d.is_iadd, right, aux, rot, nz);
+  u_i : entity work.imm_gen port map (pc, imm, upc, d.is_sh, d.is_iadd, right, aux, rot, nz);
   u_a : entity work.alu generic map (false) port map (a, opb, d.fn, rx, d.is_sh, right, y,  z,  n,  c);
   u_d : entity work.alu generic map (true)  port map (a, opb, d.fn, rx, d.is_sh, right, y2, z2, n2, c2);
 
@@ -105,7 +105,7 @@ begin
         one(OP_SHL, rnd, rnd, r(15 downto 0)); one(OP_SHR, rnd, rnd, r(15 downto 0));
       end loop;
     end loop;
-    for i in K'range loop one(OP_INC, K(i), rnd, x"0000"); one(OP_INC, K(i), rnd, x"8001"); end loop;
+    for i in K'range loop one(OP_INC, K(i), rnd, x"0000"); end loop;
     finish_tb("tb_alu", errs);
     wait;
   end process;

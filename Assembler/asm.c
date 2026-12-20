@@ -15,13 +15,26 @@
 #define MAXTOKENS 8
 #define MAXSTEPS 1000000
 
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
+// 7-bit opcodes, instruction bits [31:25]; same table as rtl/cpu_pkg.vhd
 enum opcodes {
-    OP_NOP = 0x00, OP_NOT = 0x01, OP_INC = 0x02, OP_OUT = 0x04, OP_IN = 0x05, OP_SETC = 0x06, OP_HLT = 0x07,
-    OP_MOV = 0x10, OP_SWAP = 0x11, OP_ADD = 0x12, OP_SUB = 0x13, OP_AND = 0x14, OP_CMP = 0x15,
-    OP_SHR = 0x16, OP_SHL = 0x17, OP_IADD = 0x18,
-    OP_PUSH = 0x20, OP_POP = 0x21, OP_LDM = 0x22, OP_LDD = 0x23, OP_STD = 0x24,
-    OP_JMP = 0x30, OP_JZ = 0x31, OP_JN = 0x32, OP_JC = 0x33, OP_CALL = 0x34, OP_RET = 0x35,
-    OP_RTI = 0x36, OP_INT = 0x37
+    OP_NOP = 0x00, OP_NOT = 0x2E, OP_INC = 0x27, OP_OUT = 0x44, OP_IN = 0x12, OP_SETC = 0x03,
+    OP_HLT = 0x20, OP_MOV = 0x04, OP_SWAP = 0x05, OP_ADD = 0x36, OP_SUB = 0x37, OP_AND = 0x1E,
+    OP_CMP = 0x3F, OP_SHR = 0x06, OP_SHL = 0x07, OP_IADD = 0x26, OP_PUSH = 0x0C, OP_POP = 0x52,
+    OP_LDM = 0x13, OP_LDD = 0x42, OP_STD = 0x14, OP_JMP = 0x2A, OP_JZ = 0x1A, OP_JN = 0x0B,
+    OP_JC = 0x1B, OP_CALL = 0x08, OP_RET = 0x72, OP_RTI = 0x73, OP_INT = 0x48
 };
 
 enum forms { NONE, RD, RS, RD_RS, REG3, CMPF, SHIFT, IADDF, LDMF, MEMF, JUMP, INTF };
@@ -144,8 +157,12 @@ int needed(int form) {
     return 4;  // REG3, IADDF, MEMF
 }
 
+// word: [31:25] opcode  [24:22] destination  [21:19] port A  [18:16] port B  [15:0] immediate
+// Every register number goes into the field of the port that reads it.
+enum fields { RDST = 22, PORTA = 19, PORTB = 16 };
+
 unsigned int encode(struct mnemonic m, char *t[], int count) {
-    unsigned int word = (unsigned int)m.opcode << 26;
+    unsigned int word = (unsigned int)m.opcode << 25;
     if (count < needed(m.form)) {
         // Allow LDD Rd, (Rs) and STD Rs1, (Rs2) with implicit 0 offset
         if (m.form == MEMF && count == 3) {
@@ -159,45 +176,51 @@ unsigned int encode(struct mnemonic m, char *t[], int count) {
         error("too many operands for", t[0]);
     }
 
-    if (m.form == RD)
-        word |= getreg(t[1]) << 23;
+    if (m.form == RD) {
+        word |= getreg(t[1]) << RDST;
+        if (m.opcode == OP_NOT || m.opcode == OP_INC)  // also an operand
+            word |= getreg(t[1]) << PORTA;
+    }
     else if (m.form == RS)
-        word |= getreg(t[1]) << 20;
+        word |= getreg(t[1]) << PORTA;
     else if (m.form == RD_RS) {
-        word |= getreg(t[1]) << 23;
-        word |= getreg(t[2]) << 20;
+        word |= getreg(t[1]) << RDST;
+        word |= getreg(t[2]) << PORTA;
+        if (m.opcode == OP_SWAP)
+            word |= getreg(t[1]) << PORTB;
     }
     else if (m.form == REG3) {
-        word |= getreg(t[1]) << 23;
-        word |= getreg(t[2]) << 20;
-        word |= getreg(t[3]) << 17;
+        word |= getreg(t[1]) << RDST;
+        word |= getreg(t[2]) << PORTA;
+        word |= getreg(t[3]) << PORTB;
     }
     else if (m.form == CMPF) {
-        word |= getreg(t[1]) << 20;
-        word |= getreg(t[2]) << 17;
+        word |= getreg(t[1]) << PORTA;
+        word |= getreg(t[2]) << PORTB;
     }
     else if (m.form == SHIFT) {
-        word |= getreg(t[1]) << 23;
+        word |= getreg(t[1]) << RDST;
+        word |= getreg(t[1]) << PORTA;
         word |= getimm(t[2]) & 31;
     }
     else if (m.form == IADDF) {
-        word |= getreg(t[1]) << 23;
-        word |= getreg(t[2]) << 20;
+        word |= getreg(t[1]) << RDST;
+        word |= getreg(t[2]) << PORTA;
         word |= getimm(t[3]);
     }
     else if (m.form == LDMF) {
-        word |= getreg(t[1]) << 23;
+        word |= getreg(t[1]) << RDST;
         word |= getimm_unsigned(t[2]);
     }
     else if (m.form == MEMF) {
-        // LDD Rd, off(Rs)  -> Rdst, Rsrc1 (base)      STD Rs1, off(Rs2) -> Rsrc1 (data), Rsrc2 (base)
+        // LDD Rd, off(Rs): base on port B      STD Rs1, off(Rs2): data on port A, base on port B
         if (m.opcode == OP_LDD) {
-            word |= getreg(t[1]) << 23;
-            word |= getreg(t[3]) << 20;
+            word |= getreg(t[1]) << RDST;
+            word |= getreg(t[3]) << PORTB;
         }
         else {
-            word |= getreg(t[1]) << 20;
-            word |= getreg(t[3]) << 17;
+            word |= getreg(t[1]) << PORTA;
+            word |= getreg(t[3]) << PORTB;
         }
         word |= getimm(t[2]);
     }
@@ -207,7 +230,7 @@ unsigned int encode(struct mnemonic m, char *t[], int count) {
         long long index = getvalue(t[1]);
         if (index != 0 && index != 1)
             error("INT index must be 0 or 1:", t[1]);
-        word |= (unsigned int)index << 16;
+        word |= 2 + (unsigned int)index;  // address of the vector
     }
     return word;
 }
@@ -367,11 +390,10 @@ unsigned int readin() {
 int runprogram() {
     for (int steps = 0; steps < MAXSTEPS; steps++) {
         unsigned int w = ram[pc & 0xFFF];
-        int op = w >> 26;
-        int rd = (w >> 23) & 7;
-        int rs1 = (w >> 20) & 7;
-        int rs2 = (w >> 17) & 7;
-        int index = (w >> 16) & 1;
+        int op = w >> 25;
+        int rd = (w >> 22) & 7;
+        int rs1 = (w >> 19) & 7;
+        int rs2 = (w >> 16) & 7;
         unsigned int imm = w & 0xFFFF;
         int shift = imm & 31;
         unsigned int next = pc + 1;
@@ -439,7 +461,7 @@ int runprogram() {
             reg[rd] = imm;                // zero-extended (matches rtl/top.vhd d_imm)
             break;
         case OP_LDD:
-            reg[rd] = ram[(reg[rs1] + sext16(imm)) & 0xFFF];
+            reg[rd] = ram[(reg[rs2] + sext16(imm)) & 0xFFF];
             break;
         case OP_STD:
             ram[(reg[rs2] + sext16(imm)) & 0xFFF] = reg[rs1];
@@ -474,7 +496,7 @@ int runprogram() {
             shadowZ = flagZ;
             shadowN = flagN;
             shadowC = flagC;
-            pc = ram[2 + index];
+            pc = ram[imm & 0xFFF];
             break;
         default:
             break;  // undefined opcode = NOP

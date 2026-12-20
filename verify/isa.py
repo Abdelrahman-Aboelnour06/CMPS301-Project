@@ -2,14 +2,21 @@
 Deliberately written from the documents, not from the RTL or the assembler's
 built-in emulator."""
 M32 = 0xFFFFFFFF
-NAMES = {0:'NOP',1:'NOT',2:'INC',4:'OUT',5:'IN',6:'SETC',7:'HLT',0x10:'MOV',0x11:'SWAP',
- 0x12:'ADD',0x13:'SUB',0x14:'AND',0x15:'CMP',0x16:'SHR',0x17:'SHL',0x18:'IADD',0x20:'PUSH',
- 0x21:'POP',0x22:'LDM',0x23:'LDD',0x24:'STD',0x30:'JMP',0x31:'JZ',0x32:'JN',0x33:'JC',
- 0x34:'CALL',0x35:'RET',0x36:'RTI',0x37:'INT'}
+NAMES = {0x00:'NOP', 0x2E:'NOT', 0x27:'INC', 0x44:'OUT', 0x12:'IN', 0x03:'SETC',
+ 0x20:'HLT', 0x04:'MOV', 0x05:'SWAP', 0x36:'ADD', 0x37:'SUB', 0x1E:'AND',
+ 0x3F:'CMP', 0x06:'SHR', 0x07:'SHL', 0x26:'IADD', 0x0C:'PUSH', 0x52:'POP',
+ 0x13:'LDM', 0x42:'LDD', 0x14:'STD', 0x2A:'JMP', 0x1A:'JZ', 0x0B:'JN',
+ 0x1B:'JC', 0x08:'CALL', 0x72:'RET', 0x73:'RTI', 0x48:'INT'}
 OPS = {v: k for k, v in NAMES.items()}
 
 def enc(op, rd=0, rs1=0, rs2=0, imm=0, idx=0):
-    return OPS[op] << 26 | rd << 23 | rs1 << 20 | rs2 << 17 | idx << 16 | (imm & 0xFFFF)
+    """[31:25] opcode  [24:22] destination  [21:19] port A  [18:16] port B  [15:0] immediate"""
+    a, b = rs1, rs2
+    if op in ('NOT', 'INC', 'SHL', 'SHR'): a = rd
+    if op == 'LDD': a, b = 0, rs1
+    if op == 'SWAP': b = rd
+    if op == 'INT': imm = 2 + idx
+    return OPS[op] << 25 | rd << 22 | a << 19 | b << 16 | (imm & 0xFFFF)
 
 class Bad(Exception):
     pass
@@ -41,8 +48,9 @@ class Cpu:
             s.irqs.pop(0); s.push(s.pc); s.shadow = (s.z, s.n, s.c); s.pc = s.m[1]
         if s.code and (s.pc & 0xFFF) not in s.code: raise Bad('pc outside code %x' % s.pc)
         w = s.m[s.pc & 0xFFF]; pc1 = (s.pc + 1) & M32; s.count += 1
-        op = NAMES.get(w >> 26, 'NOP')
-        rd, a, b = w >> 23 & 7, w >> 20 & 7, w >> 17 & 7
+        op = NAMES.get(w >> 25, 'NOP')
+        rd, a, b = w >> 22 & 7, w >> 19 & 7, w >> 16 & 7
+        if op == 'LDD': a = b
         imm = w & 0xFFFF; sx = imm | 0xFFFF0000 if imm & 0x8000 else imm; sh = imm & 31
         r = s.r; s.pc = pc1
         if   op == 'HLT':  return False
@@ -85,7 +93,7 @@ class Cpu:
         elif op == 'CALL': s.push(pc1); s.pc = imm
         elif op == 'RET':  s.pc = s.pop()
         elif op == 'RTI':  s.pc = s.pop(); s.z, s.n, s.c = s.shadow
-        elif op == 'INT':  s.push(pc1); s.shadow = (s.z, s.n, s.c); s.pc = s.m[2 + (w >> 16 & 1)]
+        elif op == 'INT':  s.push(pc1); s.shadow = (s.z, s.n, s.c); s.pc = s.m[imm & 0xFFF]
         return True
 
     def run(s, limit):

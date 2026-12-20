@@ -6,7 +6,7 @@
 --         imm   IADD (sign-extended); LDM, LDD/STD offset and branch target
 --               (zero-extended)
 --         mask  SHL / SHR
---         0     INC  (a + 0 + 1)
+--               (INC: the assembler stores 0, so a + 0 + 1)
 --
 -- The shift amount is always an immediate, so it is fully decoded here:
 --   SHL s = rotl(a, s)        and  (bits i >= s)
@@ -26,7 +26,6 @@ entity imm_gen is
     imm     : in  std_logic_vector(15 downto 0);
     use_pc  : in  std_logic;
     is_sh   : in  std_logic;
-    is_inc  : in  std_logic;
     is_iadd : in  std_logic;
     right   : in  std_logic;               -- '1' SHR, '0' SHL
     aux     : out word_t;
@@ -86,12 +85,10 @@ begin
 
   sel <= "00" when use_pc = '1' else
          "01" when is_sh  = '1' else
-         "10" when is_inc = '1' else
          "11";
   with sel select aux(15 downto 0) <=
     pc(15 downto 0) when "00",
     mask            when "01",
-    x"0000"         when "10",
     imm             when others;
 
   high : for i in 16 to 31 generate

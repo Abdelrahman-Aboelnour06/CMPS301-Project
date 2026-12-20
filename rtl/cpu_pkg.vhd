@@ -17,7 +17,7 @@ package cpu_pkg is
   subtype word_t   is std_logic_vector(WIDTH-1 downto 0);
   subtype raddr_t  is std_logic_vector(2 downto 0);
   subtype maddr_t  is std_logic_vector(MEMINDEX-1 downto 0);
-  subtype opcode_t is std_logic_vector(5 downto 0);
+  subtype opcode_t is std_logic_vector(6 downto 0);
   subtype sel2_t   is std_logic_vector(1 downto 0);
 
   -- Synthesis only: mark the multiplexer levels of operand_mux, rotator and
@@ -39,36 +39,36 @@ package cpu_pkg is
   constant MEM_ZERO  : mem_t  := (others => (others => '0'));
   constant SP_RESET  : word_t := x"00000FFF";   -- 2^12 - 1
 
-  -- ------------------------------------------------- opcodes (bits [31:26])
-  constant OP_NOP  : opcode_t := "000000";
-  constant OP_NOT  : opcode_t := "000001";
-  constant OP_INC  : opcode_t := "000010";
-  constant OP_OUT  : opcode_t := "000100";
-  constant OP_IN   : opcode_t := "000101";
-  constant OP_SETC : opcode_t := "000110";
-  constant OP_HLT  : opcode_t := "000111";
-  constant OP_MOV  : opcode_t := "010000";
-  constant OP_SWAP : opcode_t := "010001";
-  constant OP_ADD  : opcode_t := "010010";
-  constant OP_SUB  : opcode_t := "010011";
-  constant OP_AND  : opcode_t := "010100";
-  constant OP_CMP  : opcode_t := "010101";
-  constant OP_SHR  : opcode_t := "010110";
-  constant OP_SHL  : opcode_t := "010111";
-  constant OP_IADD : opcode_t := "011000";
-  constant OP_PUSH : opcode_t := "100000";
-  constant OP_POP  : opcode_t := "100001";
-  constant OP_LDM  : opcode_t := "100010";
-  constant OP_LDD  : opcode_t := "100011";
-  constant OP_STD  : opcode_t := "100100";
-  constant OP_JMP  : opcode_t := "110000";
-  constant OP_JZ   : opcode_t := "110001";
-  constant OP_JN   : opcode_t := "110010";
-  constant OP_JC   : opcode_t := "110011";
-  constant OP_CALL : opcode_t := "110100";
-  constant OP_RET  : opcode_t := "110101";
-  constant OP_RTI  : opcode_t := "110110";
-  constant OP_INT  : opcode_t := "110111";
+  -- ------------------------------------------------- opcodes (bits [31:25])
+  constant OP_NOP  : opcode_t := "0000000";
+  constant OP_NOT  : opcode_t := "0101110";
+  constant OP_INC  : opcode_t := "0100111";
+  constant OP_OUT  : opcode_t := "1000100";
+  constant OP_IN   : opcode_t := "0010010";
+  constant OP_SETC : opcode_t := "0000011";
+  constant OP_HLT  : opcode_t := "0100000";
+  constant OP_MOV  : opcode_t := "0000100";
+  constant OP_SWAP : opcode_t := "0000101";
+  constant OP_ADD  : opcode_t := "0110110";
+  constant OP_SUB  : opcode_t := "0110111";
+  constant OP_AND  : opcode_t := "0011110";
+  constant OP_CMP  : opcode_t := "0111111";
+  constant OP_SHR  : opcode_t := "0000110";
+  constant OP_SHL  : opcode_t := "0000111";
+  constant OP_IADD : opcode_t := "0100110";
+  constant OP_PUSH : opcode_t := "0001100";
+  constant OP_POP  : opcode_t := "1010010";
+  constant OP_LDM  : opcode_t := "0010011";
+  constant OP_LDD  : opcode_t := "1000010";
+  constant OP_STD  : opcode_t := "0010100";
+  constant OP_JMP  : opcode_t := "0101010";
+  constant OP_JZ   : opcode_t := "0011010";
+  constant OP_JN   : opcode_t := "0001011";
+  constant OP_JC   : opcode_t := "0011011";
+  constant OP_CALL : opcode_t := "0001000";
+  constant OP_RET  : opcode_t := "1110010";
+  constant OP_RTI  : opcode_t := "1110011";
+  constant OP_INT  : opcode_t := "1001000";
 
   -- ------------------------------------------------- CCR bit positions
   constant CCR_Z : natural := 0;
@@ -132,17 +132,16 @@ package cpu_pkg is
     -- used in D only
     use_a   : std_logic;                   -- reads port A
     use_b   : std_logic;                   -- reads port B
-    a_rdst  : std_logic;                   -- port A address is the Rdst field
     swap    : std_logic;
     halt    : std_logic;
     ret     : std_logic;                   -- RET or RTI
     int     : std_logic;
-    jump    : std_logic;                   -- JMP / CALL / INT (always redirect)
-    is_jcc  : std_logic;
+    redir   : std_logic;                   -- JMP, CALL, INT, JZ, JN, JC
+    link    : std_logic;                   -- aux = PC (CALL, INT, JZ, JN, JC)
     is_in   : std_logic;
-    is_inc  : std_logic;
     is_iadd : std_logic;
     is_sh   : std_logic;
+    right   : std_logic;                   -- SHR (when is_sh)
     -- carried into X1
     fn      : alufn_t;
     zn_we   : std_logic;
@@ -154,6 +153,7 @@ package cpu_pkg is
     dec     : std_logic;                   -- push: M[SP], SP-1
     inc     : std_logic;                   -- pop : M[SP+1], SP+1
     rti     : std_logic;
+    cond    : sel2_t;                      -- conditional jump, "00" = none
   end record;
 
   -- -------------------------------------------------------------------------

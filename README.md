@@ -11,7 +11,7 @@ programs/   assembled programs (.mem), expected final states (.golden), .mif
 quartus/    72-pin wrapper and the area-comparison script
 scripts/    Questa scripts
 docs/       OPTIMIZATION.md: design changes, measurements, open points
-Assembler/  assembler (unchanged)
+Assembler/  assembler
 ```
 
 | generic of `top`     | default | meaning                                         |
@@ -75,7 +75,7 @@ The bundled golden file assumes these defaults.
 00000010             # one 32-bit hex word per line, address auto-increments
 00000100    # text after the word is ignored
 @010
-88800200    # 010: LDM R1, 0x200
+26400200    # 010: LDM R1, 0x200
 ```
 
 Memory map conventions: `M[0]` reset vector, `M[1]` hardware-interrupt vector,
@@ -90,23 +90,7 @@ down.
    `R0..R7`, `SP`, `CCR`, `OUT`, `PC`, one `NAME HEXVALUE` per line.
 3. Run `make system MEM=programs/foo.mem GOLDEN=programs/foo.golden IRQ=-1`.
 
-Instruction word: `[31:26] opcode | [25:23] Rdst | [22:20] Rsrc1 | [19:17] Rsrc2 | [16] index | [15:0] imm`.
-Operand fields used by each instruction:
-
-| form                          | fields                                              |
-|-------------------------------|-----------------------------------------------------|
-| `NOT/INC/IN/POP Rd`           | Rdst                                                |
-| `OUT/PUSH Rs`                 | Rsrc1                                               |
-| `MOV/SWAP Rd, Rs`             | Rdst, Rsrc1                                         |
-| `ADD/SUB/AND Rd, Rs1, Rs2`    | Rdst, Rsrc1, Rsrc2                                  |
-| `CMP Rs1, Rs2`                | Rsrc1, Rsrc2                                        |
-| `SHL/SHR Rd, imm`             | Rdst, imm[4:0]                                      |
-| `IADD Rd, Rs, imm`            | Rdst, Rsrc1, imm (sign-extended)                    |
-| `LDM Rd, imm`                 | Rdst, imm (sign-extended)                           |
-| `LDD Rd, off(Rs)`             | Rdst, Rsrc1 (base), imm (sign-extended offset)      |
-| `STD Rs1, off(Rs2)`           | Rsrc1 (data), Rsrc2 (base), imm                     |
-| `JMP/JZ/JN/JC/CALL target`    | imm (zero-extended)                                 |
-| `INT i`                       | index bit 16                                        |
+Instruction word: `[31:25] opcode | [24:22] destination | [21:19] port A | [18:16] port B | [15:0] immediate`. The fields used by each instruction and the opcode table are in `docs/ISA.md`. It is easiest to write a `.s` file and use the assembler.
 
 Random co-simulation against the ISA model, and the CPI table:
 

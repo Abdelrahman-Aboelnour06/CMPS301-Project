@@ -69,7 +69,6 @@ architecture rtl of top is
   signal d_aux                  : word_t;
   signal d_rot                  : rot_t;
   signal sh_nz, not_use_b       : std_logic;
-  signal d_right                : std_logic;             -- SHR = 010110
 
   -- D/X1
   signal x1                     : dx1_ctl_t := DX1_CTL_NOP;
@@ -113,7 +112,7 @@ architecture rtl of top is
   signal out_r                  : word_t   := WORD_ZERO;
 
   attribute keep : boolean;
-  attribute keep of link, d_ra  : signal is KEEP_LEVELS;
+  attribute keep of link        : signal is KEEP_LEVELS;
 
 begin
 
@@ -155,21 +154,22 @@ begin
   -- D
   -- =========================================================================
   u_control : entity work.control
-    port map (opcode => ir(31 downto 26), d => d);
+    port map (opcode => ir(31 downto 25), d => d);
 
-  -- Register fields: [25:23] Rdst, [22:20] Rsrc1, [19:17] Rsrc2.
-  -- SWAP is issued as Rdst <- Rsrc1, then Rsrc1 <- (old) Rdst.
-  -- LDD reads its base register on port B, like STD.
-  d_ra <= ir(25 downto 23) when (d.a_rdst or swap_2nd) = '1' else ir(22 downto 20);
-  d_rb <= ir(22 downto 20) when ir(31) = '1' and ir(28) = '0' else ir(19 downto 17);
-  d_wa <= ir(22 downto 20) when swap_2nd = '1' else ir(25 downto 23);
+  -- Register fields: [24:22] destination, [21:19] port A, [18:16] port B. The
+  -- assembler always puts a register in the field of the port that reads it
+  -- (INC R1 has R1 as destination and on port A), so no address muxes are
+  -- needed. SWAP Rd, Rs = {Rd, Rs, Rd} is issued as Rd <- A, then Rs <- B.
+  d_ra <= ir(21 downto 19);
+  d_rb <= ir(18 downto 16);
+  d_wa <= ir(21 downto 19) when swap_2nd = '1' else ir(24 downto 22);
 
   -- An empty slot selects aux too: the interrupt micro-op pushes it.
-  not_use_b <= not (d.use_b and d_valid);
+  not_use_b <= not ((d.use_b or swap_2nd) and d_valid);
 
   u_fwd_a : entity work.forward_unit
     port map (
-      ra    => d_ra, ext => d.is_in, no_x1 => swap_2nd,
+      ra    => d_ra, ext => d.is_in, no_x1 => '0',
       x1_we => x1.we, x1_wa => x1_wa,
       x2_we => x2.we, x2_wa => x2_wa,
       m_we  => m.we,  m_wa  => m_wa,
@@ -177,7 +177,7 @@ begin
 
   u_fwd_b : entity work.forward_unit
     port map (
-      ra    => d_rb, ext => not_use_b, no_x1 => '0',
+      ra    => d_rb, ext => not_use_b, no_x1 => swap_2nd,
       x1_we => x1.we, x1_wa => x1_wa,
       x2_we => x2.we, x2_wa => x2_wa,
       m_we  => m.we,  m_wa  => m_wa,
@@ -207,18 +207,15 @@ begin
       inc        => inc,
       halted     => halted);
 
-  -- Vector address: M[1] for the hardware interrupt, M[2 + index] for INT.
-  -- (A vector word in D is data: its upper bits must not be read as an opcode.)
-  rd_vec      <= inject or (d.int and not d_vector);
-  vec_addr(1) <= not inject;
-  vec_addr(0) <= inject or ir(16);
+  -- The interrupt micro-op reads its vector from M[1]. INT i carries the
+  -- address of its vector (2 + i) as immediate, like a jump.
+  rd_vec   <= inject;
+  vec_addr <= "01";
 
   -- aux carries the PC for everything that may need to come back to it: the
   -- return address, or the fall-through address of a jump predicted taken. A
   -- jump predicted not taken carries its target instead.
-  link <= not d_valid or d.jump or (d.is_jcc and predict);
-
-  d_right <= not ir(26);
+  link <= not d_valid or (d.link and (predict or not (d.cond(1) or d.cond(0))));
 
   u_imm : entity work.imm_gen
     port map (
@@ -226,9 +223,8 @@ begin
       imm     => ir(15 downto 0),
       use_pc  => link,
       is_sh   => d.is_sh,
-      is_inc  => d.is_inc,
       is_iadd => d.is_iadd,
-      right   => d_right,
+      right   => d.right,
       aux     => d_aux,
       rot     => d_rot,
       sh_nz   => sh_nz);
@@ -237,6 +233,9 @@ begin
   begin
     if rising_edge(clk) then
       x1.fn    <= d.fn;
+      if swap_2nd = '1' then
+        x1.fn  <= FN_PASSB;
+      end if;
       x1.rot   <= ROT_NONE;
       if d.is_sh = '1' then
         x1.rot <= d_rot;
@@ -246,7 +245,7 @@ begin
       x1.c_we  <= d.c_we and (sh_nz or not d.is_sh);   -- shift by 0 keeps C
       x1.rti   <= d.rti;
       x1.isr   <= d.int;
-      x1.cond  <= ir(27 downto 26) and (d.is_jcc & d.is_jcc);
+      x1.cond  <= d.cond;
       x1.we    <= d.we;
       x1.ld    <= d.ld;
       x1.outp  <= d.outp;
@@ -260,7 +259,7 @@ begin
       end if;
       x1_wa    <= d_wa;
       x1_aux   <= d_aux;
-      x1_right <= d_right;
+      x1_right <= d.right;
       x1_sela  <= sel_a;
       x1_selb  <= sel_b;
     end if;

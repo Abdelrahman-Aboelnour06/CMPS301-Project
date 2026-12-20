@@ -23,6 +23,7 @@ set new_rtl {cpu_pkg control imm_gen forward_unit hazard_unit pc data_mem regfil
 # name  {generic map}  {cpu_pkg constants}  description
 set main_builds {
   baseline {} {} {original design, main at 73bff10}
+  oldisa   {} {} {optimised, static, before the new instruction format (6521eee)}
   static   {} {} {optimised, static prediction, LUT rotator (ranked build)}
   dsp      {USE_DSP_SHIFT => true} {} {optimised, static prediction, DSP rotator}
   dynamic  {DYNAMIC_PREDICTION => true} {} {optimised, dynamic prediction (bonus)}
@@ -71,7 +72,11 @@ foreach {name generics consts note} $builds {
     foreach f $order { exec git show $baseline:rtl/$f.vhd > [file join $dir rtl $f.vhd] }
   } else {
     set order $new_rtl
+    if {$name eq "oldisa"} {
+      foreach f $order { exec git show 6521eee:rtl/$f.vhd > [file join $dir rtl $f.vhd] }
+    } else {
     foreach f $order { file copy rtl/$f.vhd [file join $dir rtl] }
+    }
   }
   foreach {k v} $consts {
     set p [file join $dir rtl cpu_pkg.vhd]

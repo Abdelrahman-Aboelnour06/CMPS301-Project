@@ -43,17 +43,23 @@ package body tb_pkg is
                idx : natural := 0) return word_t is
     variable w  : word_t;
     variable i  : std_logic_vector(15 downto 0);
+    variable a, b : natural;
   begin
     if imm < 0 then
       i := std_logic_vector(to_unsigned(imm + 65536, 16));
     else
       i := std_logic_vector(to_unsigned(imm mod 65536, 16));
     end if;
+    -- fields: opcode, destination, port A, port B, immediate
+    a := rs1; b := rs2;
+    if op = OP_NOT or op = OP_INC or op = OP_SHL or op = OP_SHR then a := rd; end if;
+    if op = OP_LDD  then a := 0; b := rs1; end if;
+    if op = OP_SWAP then b := rd; end if;
+    if op = OP_INT  then i := std_logic_vector(to_unsigned(2 + idx, 16)); end if;
     w := op &
          std_logic_vector(to_unsigned(rd, 3)) &
-         std_logic_vector(to_unsigned(rs1, 3)) &
-         std_logic_vector(to_unsigned(rs2, 3)) &
-         std_logic_vector(to_unsigned(idx, 1)) &
+         std_logic_vector(to_unsigned(a, 3)) &
+         std_logic_vector(to_unsigned(b, 3)) &
          i;
     return w;
   end function;

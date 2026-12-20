@@ -119,7 +119,6 @@ architecture rtl of top is
   signal ccr_c_we                              : std_logic := '0';
   signal ccr_save                              : std_logic := '0';
   signal ccr_restore                           : std_logic := '0';
-  signal ccr_clr                               : std_logic_vector(2 downto 0) := "000";
   signal ccr_val                               : std_logic_vector(3 downto 0) := "0000";
 
   -- ------------------------------------------------------------ X1/X2 Bus
@@ -517,7 +516,7 @@ begin
       c_in       => alu_c,
       zn_we      => ccr_zn_we,
       c_we       => ccr_c_we,
-      clr_mask   => ccr_clr,
+      cond       => x2_branch_cond,
       save       => ccr_save,
       restore    => ccr_restore,
       ccr_out    => ccr_val,
@@ -578,8 +577,7 @@ begin
       ccr        => ccr_val,
       predicted  => x2_predicted,
       taken      => branch_taken,
-      mispredict => mispredict,
-      clr_mask   => ccr_clr);
+      mispredict => mispredict);
 
   u_mem : entity work.data_mem
     generic map (

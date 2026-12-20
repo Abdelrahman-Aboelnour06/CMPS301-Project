@@ -46,7 +46,7 @@ begin
         if tk = '1' and m(i) < 3 then m(i) := m(i) + 1; elsif tk = '0' and m(i) > 0 then m(i) := m(i) - 1; end if;
       end if;
       for j in 0 to 15 loop
-        ri <= std_logic_vector(to_unsigned(j, 4)); wait for 10 ps;
+        ri <= std_logic_vector(to_unsigned(j, 4)); wait for 1 ns;
         check_sl(p, to_sl(m(j) >= 2), "prediction", errs);
       end loop;
     end loop;

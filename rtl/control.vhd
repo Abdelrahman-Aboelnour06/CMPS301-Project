@@ -6,8 +6,8 @@
 --              directly from the opcode in a single step; always equal to
 --              to_dx1_ctrl(ctrl) (checked in tb_control).
 -- Register-field usage:
---   port-1 address = Rdst for NOT, INC, SHR, SHL; Rsrc1 otherwise
---   port-2 address = Rsrc2 (STD base, 2-reg ALU ops)
+--   port-1 address = Rsrc1 (the assembler repeats Rdst there for NOT, INC, SHR, SHL)
+--   port-2 address = Rsrc2 (LDD/STD base, 2-reg ALU ops)
 -- Undefined opcodes decode as NOP.
 -------------------------------------------------------------------------------
 library ieee;
@@ -41,7 +41,6 @@ begin
         when OP_NOT | OP_INC | OP_SHR | OP_SHL =>
           c.alu_operation         := opcode(3 downto 0);
           c.reads_operand_a       := '1';
-          c.read_port_1_uses_rdst := '1';
           c.wb_op                 := WB_REG;
         when OP_OUT =>
           c.reads_operand_a := '1';
@@ -124,7 +123,6 @@ begin
     alu_operation         => ALU_PASSB,
     reads_operand_a       => '0',
     reads_operand_b       => '0',
-    read_port_1_uses_rdst => '0',
     mem_op                => MEM_PUSH,
     wb_op                 => WB_NONE,
     flow_op               => FLOW_HW);

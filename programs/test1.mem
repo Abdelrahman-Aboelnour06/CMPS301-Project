@@ -34,9 +34,9 @@ CC000023    # 021: JC t4   ; taken, C preserved by AND
 5C000000    # 028: SHL R0, 0   ; shift by 0: Z,N only, C kept
 CC00002B    # 029: JC t5
 8B800BAD    # 02A: LDM R7, 0xBAD
-08800000    # 02B: INC R1   ; 0xFFFFFFFF+1 = 0, Z=1 C=1
+08900000    # 02B: INC R1   ; 0xFFFFFFFF+1 = 0, Z=1 C=1
 18000000    # 02C: SETC
-04800000    # 02D: NOT R1   ; 0xFFFFFFFF, N=1 Z=0
+04900000    # 02D: NOT R1   ; 0xFFFFFFFF, N=1 Z=0
 41100000    # 02E: MOV R2, R1   ; R2 = 0xFFFFFFFF
 80300000    # 02F: PUSH R3   ; push 5
 80400000    # 030: PUSH R4   ; push 7
@@ -45,10 +45,10 @@ CC00002B    # 029: JC t5
 48940000    # 033: ADD R1, R1, R2   ; load-use dist 1, R1 = 12
 89800300    # 034: LDM R3, 0x300
 90160002    # 035: STD R1, 2(R3)   ; M[0x302] = 12
-8EB00002    # 036: LDD R5, 2(R3)   ; R5 = 12
+8EB60002    # 036: LDD R5, 2(R3)   ; R5 = 12
 4ADA0000    # 037: ADD R5, R5, R5   ; load-use dist 1, R5 = 24
 90560003    # 038: STD R5, 3(R3)   ; load->store data, M[0x303] = 24
-8E300003    # 039: LDD R4, 3(R3)
+8E360003    # 039: LDD R4, 3(R3)
 00000000    # 03A: NOP
 6240FFFC    # 03B: IADD R4, R4, -4   ; load-use dist 2, R4 = 20
 46500000    # 03C: SWAP R4, R5   ; R4 = 24, R5 = 20

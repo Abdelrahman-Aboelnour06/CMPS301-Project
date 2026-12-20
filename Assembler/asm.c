@@ -159,8 +159,11 @@ unsigned int encode(struct mnemonic m, char *t[], int count) {
         error("too many operands for", t[0]);
     }
 
-    if (m.form == RD)
+    if (m.form == RD) {
         word |= getreg(t[1]) << 23;
+        if (m.opcode == OP_NOT || m.opcode == OP_INC)
+            word |= getreg(t[1]) << 20; // the register is read through Rsrc1
+    }
     else if (m.form == RS)
         word |= getreg(t[1]) << 20;
     else if (m.form == RD_RS) {
@@ -178,6 +181,7 @@ unsigned int encode(struct mnemonic m, char *t[], int count) {
     }
     else if (m.form == SHIFT) {
         word |= getreg(t[1]) << 23;
+        word |= getreg(t[1]) << 20;     // the register is read through Rsrc1
         word |= getimm(t[2]) & 31;
     }
     else if (m.form == IADDF) {
@@ -190,10 +194,11 @@ unsigned int encode(struct mnemonic m, char *t[], int count) {
         word |= getimm_unsigned(t[2]);
     }
     else if (m.form == MEMF) {
-        // LDD Rd, off(Rs)  -> Rdst, Rsrc1 (base)      STD Rs1, off(Rs2) -> Rsrc1 (data), Rsrc2 (base)
+        // LDD Rd, off(Rs)  -> Rdst, Rsrc1 and Rsrc2 (base)      STD Rs1, off(Rs2) -> Rsrc1 (data), Rsrc2 (base)
         if (m.opcode == OP_LDD) {
             word |= getreg(t[1]) << 23;
             word |= getreg(t[3]) << 20;
+            word |= getreg(t[3]) << 17; // the base is read through Rsrc2
         }
         else {
             word |= getreg(t[1]) << 20;

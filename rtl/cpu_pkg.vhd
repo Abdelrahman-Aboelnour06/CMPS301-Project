@@ -139,7 +139,6 @@ package cpu_pkg is
     alu_operation         : aluop_t;
     reads_operand_a       : std_logic;
     reads_operand_b       : std_logic;
-    read_port_1_uses_rdst : std_logic;
     mem_op                : mem_op_t;
     wb_op                 : wb_op_t;
     flow_op               : flow_op_t;
@@ -150,7 +149,6 @@ package cpu_pkg is
     alu_operation         => ALU_PASSA,
     reads_operand_a       => '0',
     reads_operand_b       => '0',
-    read_port_1_uses_rdst => '0',
     mem_op                => MEM_NONE,
     wb_op                 => WB_NONE,
     flow_op               => FLOW_NONE);

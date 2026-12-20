@@ -12,7 +12,7 @@
 88800200    # 010: LDM  R1, 0x200        ; R1 = &table
 89000008    # 011: LDM  R2, 8            ; R2 = count
 89800000    # 012: LDM  R3, 0            ; R3 = sum
-8E100000    # 013: LDD  R4, 0(R1)        ; loop: R4 = table[i]
+8E120000    # 013: LDD  R4, 0(R1)        ; loop: R4 = table[i]
 49B80000    # 014: ADD  R3, R3, R4       ; load-use distance 1 (1 stall)
 60900001    # 015: IADD R1, R1, 1
 6120FFFF    # 016: IADD R2, R2, -1
@@ -22,25 +22,25 @@ C0000013    # 018: JMP  0x13
 D0000080    # 01A: CALL 0x80             ; R5 = max(table)
 DC000000    # 01B: INT  0                ; R6 += 100 (ISR0)
 17800000    # 01C: IN   R7               ; R7 = IN.PORT
-5B800004    # 01D: SHR  R7, 4
-5F800008    # 01E: SHL  R7, 8
+5BF00004    # 01D: SHR  R7, 4
+5FF00008    # 01E: SHL  R7, 8
 9072FFF8    # 01F: STD  R7, -8(R1)    ; table[0] = R7  (R1 = 0x208)
-8C10FFF8    # 020: LDD  R0, -8(R1)       ; R0 = R7
+8C12FFF8    # 020: LDD  R0, -8(R1)       ; R0 = R7
 00000000    # 021: NOP
 4C0E0000    # 022: SUB  R0, R0, R7       ; load-use distance 2 -> 0, Z=1
 45D00000    # 023: SWAP R3, R5
 80300000    # 024: PUSH R3
 85000000    # 025: POP  R2               ; R2 = max
-05000000    # 026: NOT  R2
+05200000    # 026: NOT  R2
 8A000300    # 027: LDM  R4, 0x300
-8E400000    # 028: LDD  R4, 0(R4)        ; R4 = hardware-IRQ count
+8E480000    # 028: LDD  R4, 0(R4)        ; R4 = hardware-IRQ count
 DC010000    # 029: INT  1                ; ISR1: SETC; RTI (flags restored)
 1C000000    # 02A: HLT
 @080
 8A800000    # 080: LDM  R5, 0            ; max = 0
 88800200    # 081: LDM  R1, 0x200
 89000008    # 082: LDM  R2, 8
-8E100000    # 083: LDD  R4, 0(R1)        ; 0x83 loop
+8E120000    # 083: LDD  R4, 0(R1)        ; 0x83 loop
 54580000    # 084: CMP  R5, R4           ; N=1 if R5 < R4 (signed, no ovf here)
 C8000087    # 085: JN   0x87
 C0000088    # 086: JMP  0x88
@@ -54,8 +54,8 @@ D4000000    # 08C: RET                   ; 0x8C
 80500000    # 100: PUSH R5               ; hardware IRQ ISR
 80600000    # 101: PUSH R6
 8B000300    # 102: LDM  R6, 0x300
-8EE00000    # 103: LDD  R5, 0(R6)
-0A800000    # 104: INC  R5               ; load-use distance 1, changes flags
+8EEC0000    # 103: LDD  R5, 0(R6)
+0AD00000    # 104: INC  R5               ; load-use distance 1, changes flags
 905C0000    # 105: STD  R5, 0(R6)      ; M[0x300]++
 87000000    # 106: POP  R6
 86800000    # 107: POP  R5

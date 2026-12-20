@@ -262,12 +262,11 @@ begin
     end if;
   end process;
 
-  decode_read_addr_1  <= rename_map(to_integer(unsigned(f_rdst))) when ctrl_d.read_port_1_uses_rdst = '1'
-                    else rename_map(to_integer(unsigned(f_rs1)));
-  -- LDD reads its base register (Rsrc field) on port 2, so that LDD and STD
-  -- both deliver the base in operand B (no base mux in X2).
-  decode_read_addr_2  <= rename_map(to_integer(unsigned(f_rs1))) when opcode = OP_LDD
-                    else rename_map(to_integer(unsigned(f_rs2)));
+  -- Port 1 always reads the Rsrc1 field and port 2 the Rsrc2 field. The
+  -- assembler repeats Rdst in Rsrc1 for NOT/INC/SHL/SHR, and the LDD base in
+  -- Rsrc2, so LDD and STD both deliver the base in operand B.
+  decode_read_addr_1  <= rename_map(to_integer(unsigned(f_rs1)));
+  decode_read_addr_2  <= rename_map(to_integer(unsigned(f_rs2)));
   decode_write_addr_1 <= rename_map(to_integer(unsigned(f_rdst)));
 
   -- FLOW_JZ..FLOW_HW ("0001".."0111") all redirect in D and pass current_pc on aux

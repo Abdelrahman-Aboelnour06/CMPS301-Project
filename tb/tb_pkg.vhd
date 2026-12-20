@@ -43,16 +43,24 @@ package body tb_pkg is
                idx : natural := 0) return word_t is
     variable w  : word_t;
     variable i  : std_logic_vector(15 downto 0);
+    variable s1 : natural := rs1;
+    variable s2 : natural := rs2;
   begin
     if imm < 0 then
       i := std_logic_vector(to_unsigned(imm + 65536, 16));
     else
       i := std_logic_vector(to_unsigned(imm mod 65536, 16));
     end if;
+    -- like the assembler: each register also goes in the field its port reads
+    if op = OP_NOT or op = OP_INC or op = OP_SHL or op = OP_SHR then
+      s1 := rd;
+    elsif op = OP_LDD then
+      s2 := rs1;
+    end if;
     w := op &
          std_logic_vector(to_unsigned(rd, 3)) &
-         std_logic_vector(to_unsigned(rs1, 3)) &
-         std_logic_vector(to_unsigned(rs2, 3)) &
+         std_logic_vector(to_unsigned(s1, 3)) &
+         std_logic_vector(to_unsigned(s2, 3)) &
          std_logic_vector(to_unsigned(idx, 1)) &
          i;
     return w;

@@ -90,15 +90,16 @@ Operand fields used by each instruction:
 
 | form                          | fields                                              |
 |-------------------------------|-----------------------------------------------------|
-| `NOT/INC/IN/POP Rd`           | Rdst                                                |
+| `NOT/INC Rd`                  | Rdst, Rsrc1 (= Rdst)                                |
+| `IN/POP Rd`                   | Rdst                                                |
 | `OUT/PUSH Rs`                 | Rsrc1                                               |
 | `MOV/SWAP Rd, Rs`             | Rdst, Rsrc1                                         |
 | `ADD/SUB/AND Rd, Rs1, Rs2`    | Rdst, Rsrc1, Rsrc2                                  |
 | `CMP Rs1, Rs2`                | Rsrc1, Rsrc2                                        |
-| `SHL/SHR Rd, imm`             | Rdst, imm[4:0]                                      |
+| `SHL/SHR Rd, imm`             | Rdst, Rsrc1 (= Rdst), imm[4:0]                      |
 | `IADD Rd, Rs, imm`            | Rdst, Rsrc1, imm (sign-extended)                    |
 | `LDM Rd, imm`                 | Rdst, imm (sign-extended)                           |
-| `LDD Rd, off(Rs)`             | Rdst, Rsrc1 (base), imm (sign-extended offset)      |
+| `LDD Rd, off(Rs)`             | Rdst, Rsrc1 and Rsrc2 (base), imm (sign-extended)   |
 | `STD Rs1, off(Rs2)`           | Rsrc1 (data), Rsrc2 (base), imm                     |
 | `JMP/JZ/JN/JC/CALL target`    | imm (zero-extended)                                 |
 | `INT i`                       | index bit 16                                        |

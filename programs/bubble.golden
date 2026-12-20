@@ -1,0 +1,14 @@
+# bubble.golden -- expected final state of bubble.mem (tb_system)
+# Conditions: IN.PORT = 00000000, IRQ_CYCLE = -1
+R0  00000001
+R1  00000300
+R2  00000001
+R3  00000003
+R4  000000F0
+R5  00000000
+R6  00000000
+R7  00000000
+SP  00000FFF
+CCR 4
+OUT 000000F0
+PC  00000027

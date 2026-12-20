@@ -1,0 +1,14 @@
+# bp_demo.golden -- expected final state of bp_demo.mem (tb_system)
+# Conditions: IN.PORT = 00000000, IRQ_CYCLE = -1
+R0  00000000
+R1  00000210
+R2  00000000
+R3  000000FF
+R4  00000000
+R5  00000008
+R6  00000008
+R7  00000008
+SP  00000FFF
+CCR 4
+OUT 00000008
+PC  00000028

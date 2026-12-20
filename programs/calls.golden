@@ -1,0 +1,14 @@
+# calls.golden -- expected final state of calls.mem (tb_system)
+# Conditions: IN.PORT = 00000000, IRQ_CYCLE = -1
+R0  00000000
+R1  0000000A
+R2  00000037
+R3  00000000
+R4  00000000
+R5  00000001
+R6  00000000
+R7  00000000
+SP  00000FFF
+CCR 0
+OUT 00000037
+PC  00000019

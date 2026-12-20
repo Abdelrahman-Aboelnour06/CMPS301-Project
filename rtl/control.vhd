@@ -39,7 +39,12 @@ begin
         when OP_NOP | OP_SWAP =>
           null;  -- SWAP is handled by rename_map in D
         when OP_NOT | OP_INC | OP_SHR | OP_SHL =>
-          c.alu_operation         := opcode(3 downto 0);
+          case opcode is
+            when OP_NOT => c.alu_operation := ALU_NOT;
+            when OP_INC => c.alu_operation := ALU_INC;
+            when OP_SHR => c.alu_operation := ALU_SHR;
+            when others => c.alu_operation := ALU_SHL;
+          end case;
           c.reads_operand_a       := '1';
           c.read_port_1_uses_rdst := '1';
           c.wb_op                 := WB_REG;
@@ -62,7 +67,11 @@ begin
           c.reads_operand_b := '1';
           c.wb_op           := WB_REG;
         when OP_SUB | OP_AND =>
-          c.alu_operation   := opcode(3 downto 0);
+          if opcode = OP_SUB then
+            c.alu_operation := ALU_SUB;
+          else
+            c.alu_operation := ALU_AND;
+          end if;
           c.reads_operand_a := '1';
           c.reads_operand_b := '1';
           c.wb_op           := WB_REG;
@@ -145,7 +154,12 @@ begin
       d.x2_op := X2_REAL;
       case opcode is
         when OP_NOT | OP_INC | OP_SHR | OP_SHL =>
-          d.alu_operation   := opcode(3 downto 0);
+          case opcode is
+            when OP_NOT => d.alu_operation := ALU_NOT;
+            when OP_INC => d.alu_operation := ALU_INC;
+            when OP_SHR => d.alu_operation := ALU_SHR;
+            when others => d.alu_operation := ALU_SHL;
+          end case;
           d.reads_operand_a := '1';
           d.x2_op           := X2_WB_ALU;
         when OP_OUT =>
@@ -165,7 +179,11 @@ begin
           d.reads_operand_b := '1';
           d.x2_op           := X2_WB_ALU;
         when OP_SUB | OP_AND =>
-          d.alu_operation   := opcode(3 downto 0);
+          if opcode = OP_SUB then
+            d.alu_operation := ALU_SUB;
+          else
+            d.alu_operation := ALU_AND;
+          end if;
           d.reads_operand_a := '1';
           d.reads_operand_b := '1';
           d.x2_op           := X2_WB_ALU;

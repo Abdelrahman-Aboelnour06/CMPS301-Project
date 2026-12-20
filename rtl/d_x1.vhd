@@ -1,5 +1,5 @@
 -------------------------------------------------------------------------------
--- d_x1.vhd -- D/X1 pipeline register (95 FFs: 10 control + 85 datapath).
+-- d_x1.vhd -- D/X1 pipeline register (107 FFs: 14 control + 93 datapath).
 -- reset / flush clear ONLY ctrl_r (has priority over en); datapath FFs update
 -- strictly on en = '1' with no reset or flush gating.
 -------------------------------------------------------------------------------
@@ -26,6 +26,7 @@ architecture rtl of d_x1 is
   signal sb_r   : std_logic_vector(1 downto 0) := "00";
   signal wa1_r  : raddr_t    := "000";
   signal off_r  : maddr_t    := MADDR_ZERO;
+  signal rot_r  : rot_t      := ROT_NONE;
 begin
   process (clk)
   begin
@@ -43,6 +44,7 @@ begin
         sb_r  <= d_in.fwd_sel_b;
         wa1_r <= d_in.write_addr_1;
         off_r <= d_in.offset;
+        rot_r <= d_in.rot;
       end if;
     end if;
   end process;
@@ -54,5 +56,6 @@ begin
     fwd_sel_a    => sa_r,
     fwd_sel_b    => sb_r,
     write_addr_1 => wa1_r,
-    offset       => off_r);
+    offset       => off_r,
+    rot          => rot_r);
 end architecture rtl;

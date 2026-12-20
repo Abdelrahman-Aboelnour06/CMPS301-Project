@@ -23,7 +23,7 @@ IN       ?= 00000000
 IRQ      ?= -1
 
 # analysis order (dependencies first)
-RTL_ORDER := cpu_pkg pc pc_mux data_mem instr_mem if_d regfile control alu \
+RTL_ORDER := cpu_pkg pc pc_mux data_mem instr_mem if_d regfile control imm_gen rotator alu \
              ccr addr_adder sp_unit branch_check forward_unit hazard_unit \
              reset_fsm intr_fsm d_x1 x1_x2 x2_m m_w top
 RTL_SRC   := $(addprefix rtl/,$(addsuffix .vhd,$(RTL_ORDER)))

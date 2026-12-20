@@ -6,7 +6,7 @@ if {[file exists work]} { vdel -lib work -all }
 vlib work
 vmap work work
 
-set rtl {cpu_pkg pc pc_mux data_mem if_d regfile control alu ccr
+set rtl {cpu_pkg pc pc_mux data_mem if_d regfile control imm_gen rotator alu ccr
          addr_adder sp_unit branch_check forward_unit hazard_unit reset_fsm
          intr_fsm d_x1 x1_x2 x2_m m_w top}
 foreach f $rtl { vcom -93 -work work rtl/$f.vhd }

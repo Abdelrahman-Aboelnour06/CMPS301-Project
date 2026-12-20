@@ -4,9 +4,10 @@
 --   F  : PC or a redirect target drives RAM Port A (a taken jump has no bubble);
 --        registered RAM output = D-stage instruction.
 --   D  : decode, rename_map lookup, regfile read (with W->D write-through),
---        JMP/CALL/INT/vector redirect, Jcc predicted not taken, IRQ injection.
---   X1 : X2/M/W forwarding muxes, ALU + 33-bit barrel shifter, CCR update,
---        IN.PORT sample.
+--        JMP/CALL/INT/vector redirect, Jcc predicted not taken, IRQ injection,
+--        IN.PORT sample, shift mask and rotate amount.
+--   X1 : X2/M/W forwarding muxes, rotator + one-carry-chain ALU,
+--        CCR update.
 --   X2 : LDD/STD address adder, SP read/update, Jcc resolution, flush.
 --   M  : RAM Port B access (inputs registered at the X2->M edge), PC load for RET/RTI.
 --   W  : register-file write, OUT.PORT write, CCR restore for RTI.
@@ -80,6 +81,14 @@ architecture rtl of top is
   signal decode_is_jcc             : std_logic;
   signal decode_operand_b          : word_t := WORD_ZERO;
   signal decode_aux                : word_t := WORD_ZERO;
+  signal decode_is_in              : std_logic := '0';
+  signal decode_is_shift           : std_logic := '0';
+  signal decode_is_inc             : std_logic := '0';
+  signal decode_is_iadd            : std_logic := '0';
+  signal decode_shift_right        : std_logic := '0';
+  signal decode_shift_nonzero      : std_logic := '0';
+  signal decode_rot                : rot_t := ROT_NONE;
+  signal dx1_ctrl_gated            : dx1_ctrl_t := DX1_CTRL_NOP;
   signal decode_special_target     : maddr_t := MADDR_ZERO;
   signal decode_use_special        : std_logic := '0';
   signal decode_branch_target      : maddr_t := MADDR_ZERO;
@@ -99,7 +108,7 @@ architecture rtl of top is
   signal m_fwd_we1                             : std_logic := '0';
   signal m_is_load                             : std_logic := '0';
   signal alu_y                                 : word_t := WORD_ZERO;
-  signal alu_z, alu_n, alu_c, alu_cv           : std_logic := '0';
+  signal alu_z, alu_n, alu_c                   : std_logic := '0';
   signal ccr_zn_we                             : std_logic := '0';
   signal ccr_c_we                              : std_logic := '0';
   signal ccr_save                              : std_logic := '0';
@@ -268,10 +277,29 @@ begin
   -- A Jcc is predicted NOT taken: fetch continues, and its target rides on
   -- aux (through the ALU) so X2 can redirect to it when the jump is taken.
   decode_is_jcc <= '1' when (ctrl_d.flow_op = FLOW_JZ or ctrl_d.flow_op = FLOW_JN or ctrl_d.flow_op = FLOW_JC) else '0';
-  decode_aux <= zext16(instruction_word(15 downto 0)) when decode_is_jcc = '1' else
-                current_pc                            when decode_flow_redirects = '1' else
-                zext16(instruction_word(15 downto 0)) when opcode = OP_LDM else
-                sext16(instruction_word(15 downto 0));
+
+  -- Non-register operand B: link PC, jump target, immediate, IN.PORT or shift mask.
+  decode_is_in       <= '1' when opcode = OP_IN else '0';
+  decode_is_shift    <= '1' when (opcode = OP_SHL or opcode = OP_SHR) else '0';
+  decode_is_inc      <= '1' when opcode = OP_INC else '0';
+  decode_is_iadd     <= '1' when opcode = OP_IADD else '0';
+  decode_shift_right <= not opcode(0);            -- SHR = 010110, SHL = 010111
+
+  u_imm_gen : entity work.imm_gen
+    port map (
+      pc      => current_pc,
+      in_port => in_port,
+      imm     => instruction_word(15 downto 0),
+      use_pc  => decode_flow_redirects and not decode_is_jcc,
+      is_in   => decode_is_in,
+      is_sh   => decode_is_shift,
+      is_inc  => decode_is_inc,
+      is_iadd => decode_is_iadd,
+      right   => decode_shift_right,
+      aux     => decode_aux,
+      rot     => decode_rot,
+      sh_nz   => decode_shift_nonzero);
+
   -- D redirect target (12-bit RAM index). The vector word read from memory
   -- and the Jcc/JMP/CALL immediate are both instruction_word[11:0]; only the
   -- HW-IRQ (M[1]) and software-INT (M[2+index]) vector addresses are constants.
@@ -341,14 +369,23 @@ begin
 
   decode_operand_b <= regfile_read_data_2 when ctrl_d.reads_operand_b = '1' else decode_aux;
 
+  -- A shift by 0 keeps C: drop c_we (bit 0 of the ALU operation).
+  process (dx1_ctrl_d, decode_is_shift, decode_shift_nonzero)
+  begin
+    dx1_ctrl_gated <= dx1_ctrl_d;
+    dx1_ctrl_gated.alu_operation(0) <= dx1_ctrl_d.alu_operation(0) and
+                                       (decode_shift_nonzero or not decode_is_shift);
+  end process;
+
   dx1_in <= (
-    control      => dx1_ctrl_d,
+    control      => dx1_ctrl_gated,
     operand_a    => regfile_read_data_1,
     operand_b    => decode_operand_b,
     fwd_sel_a    => decode_fwd_sel_a,
     fwd_sel_b    => decode_fwd_sel_b,
     write_addr_1 => decode_write_addr_1,
-    offset       => instruction_word(MEMINDEX-1 downto 0));
+    offset       => instruction_word(MEMINDEX-1 downto 0),
+    rot          => decode_rot);
 
   u_d_x1 : entity work.d_x1
     port map (
@@ -409,20 +446,20 @@ begin
 
   u_alu : entity work.alu
     port map (
-      a       => forwarded_operand_a,
-      b       => forwarded_operand_b,
-      in_port => in_port,
-      shamt   => d_x1_reg.offset(4 downto 0),
-      op      => d_x1_reg.control.alu_operation,
-      y       => alu_y,
-      z       => alu_z,
-      n       => alu_n,
-      c       => alu_c,
-      cv      => alu_cv);
+      a     => forwarded_operand_a,
+      b     => forwarded_operand_b,
+      fn    => d_x1_reg.control.alu_operation(7 downto 4),
+      rot   => d_x1_reg.rot,
+      sh    => d_x1_reg.control.alu_operation(2),
+      right => d_x1_reg.control.alu_operation(3),
+      y     => alu_y,
+      z     => alu_z,
+      n     => alu_n,
+      c     => alu_c);
 
   -- On a mispredict X1 holds a wrong-path instruction: no flag write.
   ccr_zn_we   <= alu_updates_zn(d_x1_reg.control.alu_operation) and not mispredict;
-  ccr_c_we    <= alu_cv and not mispredict;
+  ccr_c_we    <= d_x1_reg.control.alu_operation(0) and not mispredict;
   ccr_save    <= '1' when x1_x2_reg.control = X2_ISR else '0';
   ccr_restore <= '1' when m_w_reg.control  = W_RTI  else '0';
 

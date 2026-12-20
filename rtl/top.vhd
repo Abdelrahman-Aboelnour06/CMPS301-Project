@@ -4,7 +4,7 @@
 --   F  : PC or a redirect target drives RAM Port A (a taken jump has no bubble);
 --        registered RAM output = D-stage instruction.
 --   D  : decode, rename_map lookup, regfile read (with W->D write-through),
---        JMP/CALL/INT/vector redirect, Jcc predicted taken, IRQ injection.
+--        JMP/CALL/INT/vector redirect, Jcc predicted not taken, IRQ injection.
 --   X1 : X2/M/W forwarding muxes, ALU + 33-bit barrel shifter, CCR update,
 --        IN.PORT sample.
 --   X2 : LDD/STD address adder, SP read/update, Jcc resolution, flush.
@@ -77,6 +77,7 @@ architecture rtl of top is
   signal decode_write_addr_1       : raddr_t := "000";
   signal rename_map                : rename_map_t := RENAME_MAP_RESET;
   signal decode_flow_redirects     : std_logic := '0';
+  signal decode_is_jcc             : std_logic;
   signal decode_operand_b          : word_t := WORD_ZERO;
   signal decode_aux                : word_t := WORD_ZERO;
   signal decode_special_target     : maddr_t := MADDR_ZERO;
@@ -264,7 +265,11 @@ begin
   -- FLOW_JZ..FLOW_HW ("0001".."0111") all redirect in D and pass current_pc on aux
   decode_flow_redirects <= '1' when (ctrl_d.flow_op(3) = '0' and ctrl_d.flow_op /= FLOW_NONE) else '0';
 
-  decode_aux <= current_pc                            when decode_flow_redirects = '1' else
+  -- A Jcc is predicted NOT taken: fetch continues, and its target rides on
+  -- aux (through the ALU) so X2 can redirect to it when the jump is taken.
+  decode_is_jcc <= '1' when (ctrl_d.flow_op = FLOW_JZ or ctrl_d.flow_op = FLOW_JN or ctrl_d.flow_op = FLOW_JC) else '0';
+  decode_aux <= zext16(instruction_word(15 downto 0)) when decode_is_jcc = '1' else
+                current_pc                            when decode_flow_redirects = '1' else
                 zext16(instruction_word(15 downto 0)) when opcode = OP_LDM else
                 sext16(instruction_word(15 downto 0));
   -- D redirect target (12-bit RAM index). The vector word read from memory
@@ -276,7 +281,7 @@ begin
   decode_branch_target  <= decode_special_target when decode_use_special = '1' else
                            instruction_word(MEMINDEX-1 downto 0);
 
-  decode_redirect_request <= decode_is_vector_word or decode_flow_redirects;
+  decode_redirect_request <= decode_is_vector_word or (decode_flow_redirects and not decode_is_jcc);
 
   wb_reg_we <= '1' when m_w_reg.control = W_REG else '0';
 

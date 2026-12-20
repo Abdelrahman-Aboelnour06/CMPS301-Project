@@ -9,7 +9,7 @@
 --                    the jump is resolved. All other instructions have no effect
 --                    before X2 and are simply flushed.
 --                Suppressed by a mispredict.
---   d_redirect : JMP / CALL / Jcc (predict taken) / INT / IRQ micro-op /
+--   d_redirect : JMP / CALL / INT / IRQ micro-op /
 --                vector word in D supplies the fetch address.
 --   w_load     : RET or RTI in M supplies the fetch address.
 --   fetch_ok   : the word at the fetch address is consumed this cycle. Low on a

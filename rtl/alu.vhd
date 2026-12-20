@@ -1,8 +1,10 @@
 -------------------------------------------------------------------------------
--- alu.vhd -- X1 ALU: single 32-bit shared adder/subtractor (handles INC, ADD,
--- SUB), 1-LUT logic unit (PASSA, PASSB, NOT, AND, SETC), single 33-bit
--- logic-only barrel shifter (SHL via bit reversal, no DSP blocks), and
--- IN.PORT input collapsed into a 4-source output mux.
+-- alu.vhd -- X1 ALU: one 32-bit adder, one 33-bit logic-only barrel shifter
+-- (SHL via bit reversal, no DSP blocks), and an output mux.
+-- The adder computes F0(a,b) + F1(b) + cin, so it also does AND and the
+-- pass-throughs: F0 and F1 fit in the LUTs in front of the carry chain, and no
+-- separate logic unit is needed. NOT is a + 0 inverted in the output mux.
+-- PASSB is a + b: operand a must be 0 (D clears it when no register is read).
 --
 --   op         y                 z  n  c                     cv
 --   PASSA      a                 *  *  -                     0
@@ -13,7 +15,7 @@
 --   ADD        a + b             *  *  carry out             1
 --   SHR        a >> s (logical)  *  *  last bit out a(s-1)   1 if s/=0
 --   SHL        a << s            *  *  last bit out a(32-s)  1 if s/=0
---   PASSB      b                 *  *  -                     0
+--   PASSB      b  (a must be 0)  *  *  -                     0
 --   SETC       a                 *  *  1                     1
 --   IN         in_port           *  *  -                     0
 -- z = (y = 0), n = y(31). cv = '1' means c is meaningful (C is updated).
@@ -56,12 +58,11 @@ begin
 
   process (a, b, in_port, shamt, op)
     variable s34     : unsigned(WIDTH+1 downto 0);
-    variable a_eff   : word_t;
-    variable b_eff   : word_t;
+    variable f0      : word_t;
+    variable f1      : word_t;
     variable cin     : std_logic;
     variable is_sub  : std_logic;
     variable add_r   : word_t;
-    variable logic_r : word_t;
     variable shift_r : word_t;
     variable r       : word_t;
     variable x       : unsigned(WIDTH-1 downto 0);
@@ -71,34 +72,30 @@ begin
     variable cvv     : std_logic;
     variable k       : natural range 0 to 31;
   begin
-    -- 1. Shared adder/subtractor: INC, ADD, SUB
-    a_eff  := a;
-    b_eff  := b;
+    -- 1. Adder: f0 + f1 + cin
+    --   ADD, PASSB : a + b            SUB : a + not b + 1
+    --   AND        : (a and b) + 0    INC : a + 0 + 1
+    --   others     : a + 0
+    f0     := a;
+    f1     := WORD_ZERO;
     cin    := '0';
     is_sub := '0';
-    if op = ALU_INC then
-      b_eff := WORD_ZERO;
-      cin   := '1';
+    if op = ALU_ADD or op = ALU_PASSB then
+      f1 := b;
     elsif op = ALU_SUB then
-      b_eff  := not b;
+      f1     := not b;
       cin    := '1';
       is_sub := '1';
+    elsif op = ALU_AND then
+      f0 := a and b;
     end if;
-    s34   := ('0' & unsigned(a_eff) & cin) + ('0' & unsigned(b_eff) & cin);
+    if op = ALU_INC then
+      cin := '1';
+    end if;
+    s34   := ('0' & unsigned(f0) & cin) + ('0' & unsigned(f1) & cin);
     add_r := std_logic_vector(s34(WIDTH downto 1));
 
-    -- 2. Single-LUT logic path: PASSA, PASSB, NOT, AND, SETC, others
-    if op = ALU_NOT then
-      logic_r := not a;
-    elsif op = ALU_AND then
-      logic_r := a and b;
-    elsif op = ALU_PASSB then
-      logic_r := b;
-    else
-      logic_r := a;
-    end if;
-
-    -- 3. Single 33-bit barrel shifter: SHR / SHL
+    -- 2. Single 33-bit barrel shifter: SHR / SHL
     k := to_integer(unsigned(shamt));
     if op = ALU_SHL then
       x := reverse(unsigned(a));
@@ -113,7 +110,7 @@ begin
       shift_r := std_logic_vector(sh);
     end if;
 
-    -- 4. 4-source output mux + carry selection
+    -- 3. Output mux (sum, inverted sum, shifter, IN.PORT) + carry selection
     cc  := '0';
     cvv := '0';
     case op is
@@ -129,12 +126,14 @@ begin
         end if;
       when ALU_IN =>
         r := in_port;
+      when ALU_NOT =>
+        r := not add_r;
       when ALU_SETC =>
-        r   := logic_r;
+        r   := add_r;
         cc  := '1';
         cvv := '1';
       when others =>
-        r := logic_r;
+        r := add_r;
     end case;
 
     y_i <= r;

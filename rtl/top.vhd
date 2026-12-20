@@ -84,6 +84,7 @@ architecture rtl of top is
   signal decode_predict_taken      : std_logic := '0';
   signal decode_fetch_pc           : std_logic := '0';
   signal x2_predicted              : std_logic := '0';
+  signal decode_operand_a          : word_t := WORD_ZERO;
   signal decode_operand_b          : word_t := WORD_ZERO;
   signal decode_aux                : word_t := WORD_ZERO;
   signal decode_special_target     : maddr_t := MADDR_ZERO;
@@ -385,11 +386,13 @@ begin
       dx1_flush      => dx1_flush,
       fetch_ok       => fetch_ok);
 
+  -- No register read on port 1: operand A is 0, so the ALU passes B as 0 + B.
+  decode_operand_a <= regfile_read_data_1 when ctrl_d.reads_operand_a = '1' else WORD_ZERO;
   decode_operand_b <= regfile_read_data_2 when ctrl_d.reads_operand_b = '1' else decode_aux;
 
   dx1_in <= (
     control      => dx1_ctrl_d,
-    operand_a    => regfile_read_data_1,
+    operand_a    => decode_operand_a,
     operand_b    => decode_operand_b,
     fwd_sel_a    => decode_fwd_sel_a,
     fwd_sel_b    => decode_fwd_sel_b,

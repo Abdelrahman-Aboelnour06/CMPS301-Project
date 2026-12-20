@@ -92,6 +92,7 @@ architecture rtl of top is
   signal decode_branch_target      : maddr_t := MADDR_ZERO;
   signal decode_redirect_request   : std_logic := '0';
   signal regs                      : reg_array_t := (others => WORD_ZERO);
+  signal r_logical                 : reg_array_t := (others => WORD_ZERO);  -- R0..R7 after SWAP renaming, for waves only (drives nothing)
 
   -- ------------------------------------------------------------ D/X1 Bus
   signal dx1_in   : d_x1_t := D_X1_NOP;
@@ -609,6 +610,9 @@ begin
 
   out_port <= out_r;
   R_values <= regs;
+  r_logical_view : for i in 0 to NREGS-1 generate
+    r_logical(i) <= regs(to_integer(unsigned(rename_map(i))));
+  end generate;
   pc_out   <= current_pc;
   sp_out   <= stack_pointer_value;
   ccr_out  <= ccr_val;

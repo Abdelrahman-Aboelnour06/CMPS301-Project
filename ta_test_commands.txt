@@ -1,38 +1,65 @@
 # =============================================================================
-# CMPS 301 -- TA tests, copy-paste commands (PowerShell, run from cmps301 root)
-# Uses the TA's run_test.do, filled in for our design: scripts/run_test.do
+# CMPS 301 -- TA tests: compile (assemble) and run each one in Questa.
+# PowerShell, run from the cmps301 repository root. Uses the TA's run_test.do
+# (scripts/run_test.do). Every pair below was run once and the final R0..R7,
+# SP and flags matched the "Expected final state" comment in each .asm.
 # =============================================================================
 
-# --- 1. Compile the assembler (once) ---
+# --- One-time setup ---
+# build the assembler
 gcc -O1 -o asm.exe Assembler/asm.c
-
-# --- 2. Assemble a program (the .mem is written NEXT TO the .asm, so copy the .asm
-#        to a work folder first; last argument = value on IN.PORT:
-#        12345678 for T02, 00000000 for the others) ---
-mkdir work
-copy "TA test\Correctness Test Cases\T01_alu_flags.asm" work\
-.\asm.exe work\T01_alu_flags.asm 00000000
-
-# --- 3. Compile the code in Questa (RTL as VHDL-93, testbenches as VHDL-2008) ---
+# compile the VHDL in Questa (RTL as VHDL-93, testbenches as VHDL-2008)
 vsim -c -do "do scripts/questa_compile.do; quit"
+# the assembler writes the .mem next to the .asm, so work on copies in ta_mem
+mkdir ta_mem
+copy "TA test\Correctness Test Cases\*.asm" ta_mem\
+copy "TA test\CPI Test Cases\*.asm" ta_mem\
 
-# --- 4. Run the program with the TA's do file ---
-#   do scripts/run_test.do <file.mem> <IN.PORT hex> <normal | irq | halt>
-#   normal = every test except T06/T07      irq = T06      halt = T07
-# With waves (opens Questa, shows the signals the TA asked for):
-vsim -do "do scripts/run_test.do work/T01_alu_flags.mem 00000000 normal"
-# Without a window (prints the final R0..R7 so you can compare with the .asm comment):
-vsim -c -do "do scripts/run_test.do work/T01_alu_flags.mem 00000000 normal; examine -hex sim:/top/r_logical sim:/top/sp_out sim:/top/ccr_out sim:/top/out_port; quit"
-# The other tests:
-#   T02:  ... work/T02_data_hazards.mem 12345678 normal
-#   T06:  ... work/T06_hardware_interrupt.mem 00000000 irq
-#   T07:  ... work/T07_halt_reset.mem 00000000 halt
+# Per test: line 1 = assemble (last argument = value on IN.PORT),
+#           line 2 = run in Questa with waves (arguments: .mem  IN.PORT  normal|irq|halt)
+# To run without a window and print the final registers, SP and CCR instead, use:
+#   vsim -c -do "do scripts/run_test.do ta_mem/T01_alu_flags.mem 00000000 normal; examine -hex sim:/top/r_logical sim:/top/sp_out sim:/top/ccr_out; quit -f"
 
-# --- 5. CPI (C01-C03): in the wave window, cycles = (time pc_out first equals 0x300
-#        minus the time of the first clock edge after reset is released, 30 ns) / 10 ns.
-#        Ours: C01 = 712, C02 = 269, C03 = 809 ---
+# ---- C01_cpi_alu_loop ----
+.\asm.exe ta_mem\C01_cpi_alu_loop.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/C01_cpi_alu_loop.mem 00000000 normal"
 
-# --- 6. Or let the script do 1-5 for all ten TA programs ---
-python scripts/ta_waves.py
-python scripts/ta_waves.py --batch
-python scripts/ta_waves.py --only C01
+# ---- C02_cpi_memory_loop ----
+.\asm.exe ta_mem\C02_cpi_memory_loop.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/C02_cpi_memory_loop.mem 00000000 normal"
+
+# ---- C03_cpi_calls_branches ----
+.\asm.exe ta_mem\C03_cpi_calls_branches.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/C03_cpi_calls_branches.mem 00000000 normal"
+
+# ---- T01_alu_flags ----
+.\asm.exe ta_mem\T01_alu_flags.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/T01_alu_flags.mem 00000000 normal"
+
+# ---- T02_data_hazards ----
+.\asm.exe ta_mem\T02_data_hazards.asm 12345678
+vsim -do "do scripts/run_test.do ta_mem/T02_data_hazards.mem 12345678 normal"
+
+# ---- T03_memory_stack ----
+.\asm.exe ta_mem\T03_memory_stack.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/T03_memory_stack.mem 00000000 normal"
+
+# ---- T04_branches_calls ----
+.\asm.exe ta_mem\T04_branches_calls.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/T04_branches_calls.mem 00000000 normal"
+
+# ---- T05_software_interrupts ----
+.\asm.exe ta_mem\T05_software_interrupts.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/T05_software_interrupts.mem 00000000 normal"
+
+# ---- T06_hardware_interrupt ----
+.\asm.exe ta_mem\T06_hardware_interrupt.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/T06_hardware_interrupt.mem 00000000 irq"
+
+# ---- T07_halt_reset ----
+.\asm.exe ta_mem\T07_halt_reset.asm 00000000
+vsim -do "do scripts/run_test.do ta_mem/T07_halt_reset.mem 00000000 halt"
+
+# CPI (C01-C03): in the wave window, cycles = (time pc_out first equals 0x300,
+# the final HLT, minus the time of the first clock edge after reset is released, 30 ns)
+# / 10 ns. Ours: C01 = 712, C02 = 269, C03 = 809.

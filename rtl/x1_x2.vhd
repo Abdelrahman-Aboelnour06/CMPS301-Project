@@ -24,6 +24,13 @@ architecture rtl of x1_x2 is
   signal base_r : maddr_t := MADDR_ZERO;
   signal off_r  : maddr_t := MADDR_ZERO;
   signal wa1_r  : raddr_t := "000";
+  -- Keep one copy of each pipeline bit: stops Quartus duplicating them
+  attribute dont_replicate : boolean;
+  attribute dont_replicate of ctrl_r : signal is true;
+  attribute dont_replicate of res1_r : signal is true;
+  attribute dont_replicate of base_r : signal is true;
+  attribute dont_replicate of off_r : signal is true;
+  attribute dont_replicate of wa1_r : signal is true;
 begin
   process (clk)
   begin

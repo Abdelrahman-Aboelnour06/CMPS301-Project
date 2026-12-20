@@ -26,6 +26,15 @@ architecture rtl of d_x1 is
   signal sb_r   : std_logic_vector(1 downto 0) := "00";
   signal wa1_r  : raddr_t    := "000";
   signal off_r  : maddr_t    := MADDR_ZERO;
+  -- Keep one copy of each pipeline bit: stops Quartus duplicating them
+  attribute dont_replicate : boolean;
+  attribute dont_replicate of ctrl_r : signal is true;
+  attribute dont_replicate of opa_r : signal is true;
+  attribute dont_replicate of opb_r : signal is true;
+  attribute dont_replicate of sa_r : signal is true;
+  attribute dont_replicate of sb_r : signal is true;
+  attribute dont_replicate of wa1_r : signal is true;
+  attribute dont_replicate of off_r : signal is true;
 begin
   process (clk)
   begin

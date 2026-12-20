@@ -22,6 +22,11 @@ architecture rtl of m_w is
   signal ctrl_r : w_op_t  := W_NOP;
   signal res1_r : word_t  := WORD_ZERO;
   signal wa1_r  : raddr_t := "000";
+  -- Keep one copy of each pipeline bit: stops Quartus duplicating them
+  attribute dont_replicate : boolean;
+  attribute dont_replicate of ctrl_r : signal is true;
+  attribute dont_replicate of res1_r : signal is true;
+  attribute dont_replicate of wa1_r : signal is true;
 begin
   process (clk)
   begin
